@@ -3,10 +3,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import dynamicImport from 'next/dynamic'
 import { useT } from '../../lib/i18n/I18nProvider'
-import { globalPresetToTf, tfToGlobalPreset } from '../../lib/tfQuery'
 import LogoMark from '../components/LogoMark'
 import Icon from '../components/ui/Icon'
-import BmTimeframe from '../components/ui/BmTimeframe'
 import PlatformIcon from '../components/PlatformIcon'
 import Stelle from './Stelle'
 import Festa from './Festa'
@@ -16,7 +14,10 @@ import Festa from './Festa'
 //  Tutti i negozi dei clienti insieme: il fatturato grande, il globo con chi e' sui siti
 //  adesso e da dove arrivano gli ordini, e a destra gli ordini uno dopo l'altro.
 //
-//  COSA SEGUE IL PERIODO scelto in alto: fatturato, ordini, spesa pubblicitaria, MER.
+//  IL PERIODO E' FISSO: dal 1° ottobre a oggi (Marino, 29 nov: «lascia di default dal 1 ottobre ad
+//  oggi ed elimina il selettore»). In alto non c'e' piu' il selettore del periodo: chi vuole un
+//  altro periodo va su /generale/numeri. Per cambiarlo qui si tocca TRAGUARDO.dal, piu' sotto.
+//  COSA VALE SUL PERIODO: fatturato, ordini, spesa pubblicitaria, MER.
 //  COSA E' SEMPRE «ADESSO»: globo, visitatori, colonna degli ordini, andamento di oggi.
 //
 //  I COLORI sono due e dicono due cose: ORO = gli ordini (numeri delle schede, puntini, impulsi e
@@ -39,8 +40,8 @@ import Festa from './Festa'
 //  si mostrano (meta' spesa = MER doppio).
 //
 //  IL TRAGUARDO (Marino, 27 nov): 2 milioni di fatturato dal 1° ottobre, tutti i negozi insieme.
-//  Ha un conto SUO, che non segue il periodo scelto in alto: stessa fonte del numero grande
-//  (giorni chiusi ufficiali + oggi dagli ordini), letto ogni 30 secondi. Sotto il fatturato una
+//  E' lo stesso periodo dello schermo, quindi il conto del traguardo E' il numero grande
+//  (giorni chiusi ufficiali + oggi dagli ordini, ogni 20 secondi). Sotto il fatturato una
 //  riga dice quanto manca (solo «Obiettivo €2 M» e «mancano …»: la data «dal 1 ottobre» Marino l'ha fatta togliere); quando il conto lo tocca parte la festa (Festa.jsx: fuochi d'oro, il
 //  cartello con due sole righe, «Obiettivo raggiunto» e la cifra — niente altro, scelta di Marino —
 //  e il mondo che si accende). Poi resta il sigillo «raggiunto», e chi lo tocca la rivede.
@@ -60,7 +61,6 @@ const RIGHE = 14
 // Il traguardo: quanto, da quando. «until» lontano nel futuro = fino a oggi (lo accorcia la route).
 const TRAGUARDO = { euro: 2_000_000, dal: '2026-10-01' }
 const PRESET_TRAGUARDO = `custom_${TRAGUARDO.dal}_2099-12-31`
-const OGNI_TRAGUARDO = 30_000
 const CHIAVE_FESTA = `lyft-generale-traguardo-${TRAGUARDO.dal}-${TRAGUARDO.euro}`
 
 const num = (v) => { const x = Number(v); return Number.isFinite(x) ? x : 0 }
@@ -160,7 +160,7 @@ export default function GeneraleLive() {
   const [negozi, setNegozi] = useState(null)
   const [daCollegare, setDaCollegare] = useState([])
   const [chiuso, setChiuso] = useState(null)     // 'accesso' | 'lettura'
-  const [preset, setPreset] = useState('today')
+  const preset = PRESET_TRAGUARDO                // periodo fisso: dal 1° ottobre a oggi, senza selettore
   const [ordini, setOrdini] = useState({})       // «negozio|periodo» → { d, alle, errore }
   const [visite, setVisite] = useState({})       // negozio → { d, alle }
   const [spesa, setSpesa] = useState({})         // «negozio|periodo» → { meta, google, alle, errore }
@@ -171,7 +171,6 @@ export default function GeneraleLive() {
   const [sfocati, setSfocati] = useState(false)
   useEffect(() => { try { if (localStorage.getItem('lyft-generale-sfoca') === '1') setSfocati(true) } catch {} }, [])
   const cambiaSfoca = () => setSfocati(v => { try { localStorage.setItem('lyft-generale-sfoca', v ? '0' : '1') } catch {}; return !v })
-  const [versoTraguardo, setVersoTraguardo] = useState({})   // negozio → { d, alle, errore }: il conto dal 1° ottobre
   const [festa, setFesta] = useState(0)          // > 0 = la festa sta andando (il numero la fa ripartire da capo)
   const statoTraguardo = useRef(null)            // null (non ancora letto) | 'sotto' | 'sopra'
   const visti = useRef(new Map())                // negozio → Set(id ordine)
@@ -227,23 +226,6 @@ export default function GeneraleLive() {
     document.addEventListener('visibilitychange', torna)
     return () => { clearInterval(id); document.removeEventListener('visibilitychange', torna) }
   }, [negozi, preset, leggiOrdini])
-
-  // ── il traguardo: il fatturato dal 1° ottobre, ogni 30 secondi, qualunque periodo sia scelto ──
-  useEffect(() => {
-    if (!negozi?.length) return
-    const giro = () => {
-      for (const n of negozi) {
-        leggi(n.id, 'ordini-live', `preset=${PRESET_TRAGUARDO}`)
-          .then(d => { if (!d?.ok) throw new Error(d?.error || 'lettura'); setVersoTraguardo(s => ({ ...s, [n.id]: { d, alle: Date.now(), errore: null } })) })
-          .catch(e => setVersoTraguardo(s => ({ ...s, [n.id]: { ...s[n.id], errore: e.message || 'lettura' } })))
-      }
-    }
-    giro()
-    const id = setInterval(() => { if (!document.hidden) giro() }, OGNI_TRAGUARDO)
-    const torna = () => { if (!document.hidden) giro() }
-    document.addEventListener('visibilitychange', torna)
-    return () => { clearInterval(id); document.removeEventListener('visibilitychange', torna) }
-  }, [negozi])
 
   // ── chi e' sui siti adesso: ogni 30 secondi ─────────────────────────────────
   useEffect(() => {
@@ -349,12 +331,12 @@ export default function GeneraleLive() {
   // arrivati. Una somma a meta' e' piu' bassa del vero, e quando poi si completa sembrerebbe un
   // traguardo appena superato: la festa partirebbe per un numero che c'era gia'.
   const traguardo = useMemo(() => {
-    const righe = lista.map(n => versoTraguardo[n.id])
+    const righe = lista.map(n => ordini[`${n.id}|${preset}`])
     const intero = lista.length > 0 && righe.every(r => r?.d?.chiuso && !r.d.chiusoErrore && Date.now() - r.alle < 150_000)
     if (!intero) return { euro: null, fatto: statoTraguardo.current === 'sopra' }
     const euro = righe.reduce((a, r) => a + num(r.d.chiuso.fatturato) + num(r.d.vivo.fatturato), 0)
     return { euro, fatto: euro >= TRAGUARDO.euro }
-  }, [lista, versoTraguardo])
+  }, [lista, ordini, preset])
   useEffect(() => {
     if (traguardo.euro == null) return
     const prima = statoTraguardo.current
@@ -401,7 +383,6 @@ export default function GeneraleLive() {
         {/* Live e ora insieme, al centro sopra il mondo */}
         <div className="gl-centro-alto"><span className="gl-live"><i />Live</span><Orologio /></div>
         <div className="gl-azioni">
-          <BmTimeframe value={globalPresetToTf(preset)} onChange={(x) => setPreset(tfToGlobalPreset(x))} />
           <a href="/generale/numeri" className="gl-tasto" title={t('gen.lv.numbers', null, 'Tutti i numeri, per periodo e per negozio')}><Icon name="grid" size={16} /></a>
           <button type="button" className="gl-tasto gl-solo-largo" onClick={schermo} title={t('gen.lv.fullscreen', null, 'Schermo intero')}><Icon name="desktop" size={16} /></button>
         </div>

@@ -69,13 +69,16 @@ async function fetchOrders(store, token, sinceISO, untilISO) {
       const allocs = Array.isArray(li.discount_allocations)
         ? li.discount_allocations.reduce((s2, a) => s2 + num(a.amount), 0) : 0
       const discount = allocs > 0 ? allocs : num(li.total_discount)
-      const lineTax = o.taxes_included && Array.isArray(li.tax_lines)
-        ? li.tax_lines.reduce((s2, tl) => s2 + num(tl.price), 0) : 0
+      // L'IVA della riga, SEMPRE (dentro il prezzo o aggiunta sopra): serve a mostrarla. Il
+      // ricavo netto toglie solo quella gia' compresa nel prezzo, come prima.
+      const tax = Array.isArray(li.tax_lines) ? li.tax_lines.reduce((s2, tl) => s2 + num(tl.price), 0) : 0
+      const lineTax = o.taxes_included ? tax : 0
       const rev = num(li.price) * qty - discount - lineTax
       if (!byProduct.has(pid)) byProduct.set(pid, { productId: pid, title: li.title || '', units: 0, revenue: 0, variantQty: new Map() })
       const p = byProduct.get(pid)
       p.units += qty
       p.revenue += rev
+      p.tax = (p.tax || 0) + tax
       if (li.variant_id != null) { const vid = String(li.variant_id); p.variantQty.set(vid, (p.variantQty.get(vid) || 0) + qty) }
     }
   }
@@ -197,7 +200,7 @@ export async function GET(req) {
     const clamped = since !== reqSince
     const force = sp.get('refresh') === '1'
     const cacheKey = `${store}:${since}:${until}`
-    const snapTab = `performance:${since}:${until}`
+    const snapTab = `performance:v2:${since}:${until}`   // v2: con venduto e IVA (le istantanee di prima non li avevano)
     const hit = __cache.get(cacheKey)
     if (!force && hit && hit.exp > Date.now()) return NextResponse.json({ ...hit.data, cached: true })
     const ws = await resolveWorkspace()
@@ -329,6 +332,10 @@ export async function GET(req) {
           title: m.title || p.title || '—',
           image: m.image || null,
           units: p.units,
+          // Il conto si deve poter rifare a mano: venduto (IVA inclusa) − IVA = netto.
+          // La tabella mostra le due colonne: senza questi campi restavano a «—».
+          venduto: Math.round((p.revenue + (p.tax || 0)) * 100) / 100,
+          iva: Math.round((p.tax || 0) * 100) / 100,
           netRevenue: Math.round(p.revenue * 100) / 100,
           cogs: Math.round(cogs * 100) / 100,
           ads: Math.round(allocAds * 100) / 100,
@@ -348,6 +355,8 @@ export async function GET(req) {
         currency: 'EUR',
         updatedAt: new Date().toISOString(),
         totals: {
+          venduto: Math.round(products.reduce((s, p) => s + p.venduto, 0) * 100) / 100,
+          iva: Math.round(products.reduce((s, p) => s + p.iva, 0) * 100) / 100,
           netRevenue: Math.round(totalRevenue * 100) / 100,
           // COGS totale (somma costi prodotto venduti) + margine lordo blended,
           // usati per l'LTV netto: grossMargin = (ricavo − COGS) / ricavo.

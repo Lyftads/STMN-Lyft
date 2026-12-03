@@ -39,7 +39,7 @@ async function shopFetch(url, token) {
 
 // Pagina UNA finestra temporale (Link header, con retry via shopFetch).
 async function fetchOrdersWindow(store, token, sinceISO, untilISO, onOrder) {
-  let url = `https://${store}/admin/api/2024-01/orders.json?status=any&financial_status=paid&created_at_min=${encodeURIComponent(sinceISO)}&created_at_max=${encodeURIComponent(untilISO)}&limit=250&fields=id,created_at,taxes_included,line_items`
+  let url = `https://${store}/admin/api/2024-01/orders.json?status=any&financial_status=any&created_at_min=${encodeURIComponent(sinceISO)}&created_at_max=${encodeURIComponent(untilISO)}&limit=250&fields=id,created_at,taxes_included,line_items,financial_status,cancelled_at,refunds`
   for (let page = 0; page < 200 && url; page++) {
     const res = await shopFetch(url, token)
     if (!res || !res.ok) break
@@ -58,11 +58,25 @@ async function fetchOrdersWindow(store, token, sinceISO, untilISO, onOrder) {
 async function fetchOrders(store, token, sinceISO, untilISO) {
   const byProduct = new Map() // productId -> { units, revenue, variantQty:Map(variantId->qty) }
   const onOrder = (o) => {
+    // QUALI ORDINI CONTANO (come nel fork, deciso da Marino). Prima si chiedevano a Shopify solo
+    // gli ordini `paid`: un ordine con un rimborso anche PARZIALE cambia stato
+    // (`partially_refunded`) e spariva per intero, merce tenuta dal cliente compresa. Ora contano
+    // `paid` e `partially_refunded`, e di questi ultimi si tolgono solo i pezzi resi. Un ordine
+    // rimborsato del tutto o annullato vale zero, e resta fuori.
+    if (o.cancelled_at) return
+    if (o.financial_status !== 'paid' && o.financial_status !== 'partially_refunded') return
+    const resiPerRiga = new Map()
+    for (const rf of (o.refunds || [])) for (const rl of (rf.refund_line_items || [])) resiPerRiga.set(rl.line_item_id, (resiPerRiga.get(rl.line_item_id) || 0) + num(rl.quantity))
     for (const li of (o.line_items || [])) {
       if (li.gift_card) continue // escludi gift card dal P&L prodotto
       const pid = li.product_id != null ? String(li.product_id) : null
       if (!pid) continue
-      const qty = num(li.quantity)
+      const ordinati = num(li.quantity)
+      const resi = Math.min(ordinati, resiPerRiga.get(li.id) || 0)
+      const qty = ordinati - resi
+      if (!(qty > 0)) continue          // riga resa per intero
+      // La parte tenuta: sconti e IVA della riga si ripartiscono sui pezzi rimasti.
+      const quota = qty / ordinati
       // Sconti: discount_allocations copre ANCHE i codici a livello ordine
       // (total_discount no); IVA scorporata se il prezzo la include, cosi'
       // margini e grossMargin (usato dall'LTV netto) sono su ricavo netto.
@@ -73,12 +87,12 @@ async function fetchOrders(store, token, sinceISO, untilISO) {
       // ricavo netto toglie solo quella gia' compresa nel prezzo, come prima.
       const tax = Array.isArray(li.tax_lines) ? li.tax_lines.reduce((s2, tl) => s2 + num(tl.price), 0) : 0
       const lineTax = o.taxes_included ? tax : 0
-      const rev = num(li.price) * qty - discount - lineTax
+      const rev = (num(li.price) * ordinati - discount - lineTax) * quota
       if (!byProduct.has(pid)) byProduct.set(pid, { productId: pid, title: li.title || '', units: 0, revenue: 0, variantQty: new Map() })
       const p = byProduct.get(pid)
       p.units += qty
       p.revenue += rev
-      p.tax = (p.tax || 0) + tax
+      p.tax = (p.tax || 0) + tax * quota
       if (li.variant_id != null) { const vid = String(li.variant_id); p.variantQty.set(vid, (p.variantQty.get(vid) || 0) + qty) }
     }
   }
@@ -200,7 +214,7 @@ export async function GET(req) {
     const clamped = since !== reqSince
     const force = sp.get('refresh') === '1'
     const cacheKey = `${store}:${since}:${until}`
-    const snapTab = `performance:v2:${since}:${until}`   // v2: con venduto e IVA (le istantanee di prima non li avevano)
+    const snapTab = `performance:v3:${since}:${until}`   // v3: con venduto e IVA, e coi rimborsi parziali contati (le istantanee di prima no)
     const hit = __cache.get(cacheKey)
     if (!force && hit && hit.exp > Date.now()) return NextResponse.json({ ...hit.data, cached: true })
     const ws = await resolveWorkspace()

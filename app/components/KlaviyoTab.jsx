@@ -123,7 +123,9 @@ export default function KlaviyoTab() {
     }
     swrFetch({
       key,
-      fetcher: () => fetch(`/api/klaviyo?days=${days}`, { cache: 'no-store', signal: AbortSignal.timeout(40000) }).then(r => r.json()),
+      // L'attesa e' quella della route (maxDuration 120 s): con 40 s la tab dichiarava «connessione
+      // fallita» mentre il server stava ancora leggendo un account grande, e al secondo giro andava.
+      fetcher: () => fetch(`/api/klaviyo?days=${days}`, { cache: 'no-store', signal: AbortSignal.timeout(125000) }).then(r => r.json()),
       onUpdate: (fresh) => { if (active) setData(fresh) },
     })
       .then(({ data, fromCache }) => {

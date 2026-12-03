@@ -57,16 +57,19 @@ async function klaviyoGetPages(path, maxPages = 60, budgetMs = 45000) {
   while (next && guard < maxPages && (Date.now() - t0) < budgetMs) {
     guard++
     const page = await klaviyoGet(next)
-    if (!page?.data) { out.parziale = true; break }
+    if (!page?.data) { out.parziale = true; out.errore = true; break }   // Klaviyo non ha risposto: lettura interrotta
     out.data.push(...page.data)
     if (Array.isArray(page.included)) out.included.push(...page.included)
     next = page.links?.next || null
   }
   if (next) out.parziale = true
-  return out.data.length ? out : (out.parziale ? { data: [], included: [], parziale: true } : null)
+  return out.data.length ? out : (out.parziale ? { data: [], included: [], parziale: true, errore: true } : null)
 }
 // Un elenco che porta con se' il fatto di essere incompleto (la proprieta' non finisce nel JSON).
-const conParziale = (arr, data) => { if (data?.parziale) arr.parziale = true; return arr }
+// Due modi di essere incompleto, da non confondere: `errore` = Klaviyo ha smesso di rispondere (dato
+// inaffidabile, non si conserva); senza `errore` = si e' arrivati al limite di pagine o di tempo su un
+// account con uno storico lungo, e in mano ci sono le voci PIU' RECENTI (Klaviyo le da' dalla piu' nuova).
+const conParziale = (arr, data) => { if (data?.parziale) { arr.parziale = true; if (data.errore) arr.errore = true } return arr }
 
 async function klaviyoPost(path, body, retries = 3) {
   for (let i = 0; i < retries; i++) {
@@ -414,11 +417,16 @@ export async function GET(request) {
       const kpis = await getEmailKPIs(days, metrics)
       // Elenchi rimasti a meta' (Klaviyo lento o troppe pagine): si mostrano con l'avviso e non si
       // conservano. Le metriche contano doppio: senza "Placed Order" i ricavi email sarebbero zero.
-      const parziali = Object.entries({ liste: lists, segmenti: segments, campagneInviate: sent, bozze: draft, programmate: scheduled, flussi: flows, metriche: metrics })
-        .filter(([, v]) => v?.parziale).map(([k]) => k)
+      const elenchi = { liste: lists, segmenti: segments, campagneInviate: sent, bozze: draft, programmate: scheduled, flussi: flows, metriche: metrics }
+      const parziali = Object.entries(elenchi).filter(([, v]) => v?.parziale).map(([k]) => k)
+      // Non si conserva solo cio' che e' incompleto PER ERRORE. Un account con piu' campagne di quante
+      // se ne leggono nel tempo concesso resta «parziale» per sempre: se non lo si conservasse, ogni
+      // apertura rifarebbe da capo la lettura intera (Be Perfect, 3 dic 2026: 49 secondi ogni volta,
+      // e la tab che si arrendeva prima). L'avviso «dati parziali» si mostra comunque.
+      const perErrore = Object.values(elenchi).some(v => v?.parziale && v?.errore)
 
       return {
-        ...(parziali.length ? { __noCache: true, parziali } : {}),
+        ...(parziali.length ? { ...(perErrore ? { __noCache: true } : {}), parziali } : {}),
         account, lists, segments,
         campaigns: { sent, draft, scheduled },
         flows, metrics, kpis,

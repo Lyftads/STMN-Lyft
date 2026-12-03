@@ -229,7 +229,6 @@ export default function AppShell({
       color: '#f59e0b',
       items: [
         { id: 'cro', label: 'CRO', icon: <Icon name="funnel" /> },
-        { id: 'webScanner', label: 'AI Website Scanner', icon: <Icon name="scan" /> },
         { id: 'seoAudit', label: 'SEO Audit', icon: <Icon name="search" /> },
       ],
     },
@@ -240,8 +239,6 @@ export default function AppShell({
         { id: 'creative', label: 'Creative', icon: <Icon name="image" /> },
         { id: 'metaDetail', label: 'Meta Detail', icon: <Icon name="list" /> },
         { id: 'metaKpi', label: 'Meta KPI', icon: <Icon name="gauge" /> },
-        { id: 'creativeFatigue', label: 'Creative Fatigue', icon: <Icon name="pulse" /> },
-        { id: 'budgetAdvisor', label: 'Budget Advisor', icon: <Icon name="wallet" /> },
         { id: 'metaLeadgen', label: 'Lead Gen', icon: <Icon name="users" /> },
       ],
     },
@@ -253,7 +250,6 @@ export default function AppShell({
         { id: 'googleProducts', label: 'Prodotti', icon: <Icon name="bag" /> },
         { id: 'googleVerdicts', label: 'Verdetti prodotti', icon: <Icon name="rocket" /> },
         { id: 'googleKpi', label: 'Google KPI', icon: <Icon name="gauge" /> },
-        { id: 'googleBudgetAdvisor', label: 'Budget Advisor', icon: <Icon name="wallet" /> },
       ],
     },
     {

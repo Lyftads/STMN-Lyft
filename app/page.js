@@ -66,7 +66,6 @@ const IntegrationsTab = Pigra('IntegrationsTab', () => import('./components/Inte
 const SettingsTab = Pigra('SettingsTab', () => import('./components/SettingsTab'))
 const BrandIdentityPanel = Pigra('BrandIdentityPanel', () => import('./components/BrandIdentityPanel'))
 const CROTab = Pigra('CROTab', () => import('./components/CROTab'))
-const WebsiteScannerTab = Pigra('WebsiteScannerTab', () => import('./components/WebsiteScannerTab'))
 const SeoAuditTab = Pigra('SeoAuditTab', () => import('./components/SeoAuditTab'))
 const PnLTab = Pigra('PnLTab', () => import('./components/PnLTab'))
 const OnboardingTab = Pigra('OnboardingTab', () => import('./components/OnboardingTab'))
@@ -74,7 +73,6 @@ const TasksTab = Pigra('TasksTab', () => import('./components/TasksTab'))
 const CalendarTab = Pigra('CalendarTab', () => import('./components/CalendarTab'))
 const TeamManageTab = Pigra('TeamManageTab', () => import('./components/TeamManageTab'))
 const ChatTab = Pigra('ChatTab', () => import('./components/ChatTab'))
-const CreativeFatiguePanel = Pigra('CreativeFatiguePanel', () => import('./components/CreativeFatiguePanel'))
 const MetaKpiTab = Pigra('MetaKpiTab', () => import('./components/MetaKpiTab'))
 const LeadGenTab = Pigra('LeadGenTab', () => import('./components/LeadGenTab'))
 const GoogleKpiTab = Pigra('GoogleKpiTab', () => import('./components/GoogleKpiTab'))
@@ -100,8 +98,6 @@ const YearAgent = PigraMuta('YearAgent', () => import('./components/YearAgent'))
 const SimulatorAgent = PigraMuta('SimulatorAgent', () => import('./components/SimulatorAgent'))
 // Le dodici tab in fondo alla coda: si usano meno delle altre, quindi il loro codice si scarica
 // per ultimo e non ruba banda alla Dashboard appena aperta.
-const BudgetAdvisorPanel = Pigra('BudgetAdvisorPanel', () => import('./components/BudgetAdvisorPanel'))
-const GoogleBudgetAdvisorPanel = Pigra('GoogleBudgetAdvisorPanel', () => import('./components/GoogleBudgetAdvisorPanel'))
 const IncrContributionTab = Pigra('IncrContributionTab', () => import('./components/IncrContributionTab'))
 const IncrCurvesTab = Pigra('IncrCurvesTab', () => import('./components/IncrCurvesTab'))
 const IncrSimulatorTab = Pigra('IncrSimulatorTab', () => import('./components/IncrSimulatorTab'))
@@ -4612,10 +4608,6 @@ export default function App() {
   <CorrispettiviTab />
 )}
 
-{tab === 'googleBudgetAdvisor' && (
-  <GoogleBudgetAdvisorPanel />
-)}
-
 {tab === 'incrContribution' && (
   <IncrContributionTab />
 )}
@@ -4634,14 +4626,6 @@ export default function App() {
 
 {tab === 'scheduledReports' && (
   <ScheduledReportsTab />
-)}
-
-{tab === 'creativeFatigue' && (
-  <CreativeFatiguePanel />
-)}
-
-{tab === 'budgetAdvisor' && (
-  <BudgetAdvisorPanel />
 )}
 
 {tab === 'attribution' && (
@@ -4705,11 +4689,6 @@ export default function App() {
 {/* CRO TAB */}
 {tab === 'cro' && (
   <CROTab data={data} live={live} onRefresh={() => fetchLive(true)} loading={loading} />
-)}
-
-{/* AI WEBSITE SCANNER TAB */}
-{tab === 'webScanner' && (
-  <WebsiteScannerTab />
 )}
 
 {tab === 'seoAudit' && (

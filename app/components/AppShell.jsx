@@ -221,10 +221,6 @@ export default function AppShell({
       items: [
         { id: 'tasks', label: 'Progetti & Task', icon: <Icon name="kanban" /> },
         { id: 'calendar', label: 'Calendario', icon: <Icon name="calendar" /> },
-        { id: 'timeOff', label: 'Ferie e permessi', icon: <Icon name="clock" /> },
-        // Lyftimer, Squadra AI e Performance Agent sono roba da SaaS multi-cliente
-        // (postazioni, ruoli, ore fatturabili): il fork a cliente unico le aveva tolte.
-        { id: 'timeTracking', label: 'Lyftimer', icon: <Icon name="clock" /> },
         { id: 'chat', label: 'LyftTalk', icon: <Icon name="chat" /> },
       ],
     },
@@ -273,15 +269,6 @@ export default function AppShell({
       ],
     },
     {
-      title: 'Studio',
-      color: 'var(--accent)',
-      items: [
-        { id: 'lyft', label: 'Lyft', icon: <Icon name="star" /> },
-        { id: 'motoreCreativo', label: 'Motore Creativo', icon: <Icon name="image" /> },
-        { id: 'squadra', label: 'Squadra agent', icon: <Icon name="users" /> },
-      ],
-    },
-    {
       title: 'Reports',
       color: '#22c55e',
       items: [
@@ -292,7 +279,6 @@ export default function AppShell({
         { id: 'monthly', label: 'Monthly', icon: <Icon name="chart-bar" /> },
         { id: 'quarter', label: 'Quarter', icon: <Icon name="chart-line" /> },
         { id: 'year', label: 'Year', icon: <Icon name="pulse" /> },
-        { id: 'simulator', label: 'Simulatore', icon: <Icon name="gauge" /> },
       ],
     },
     {

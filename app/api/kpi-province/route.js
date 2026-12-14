@@ -2,7 +2,8 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 60
 
 import { NextResponse } from 'next/server'
-import { withTenantContext, getShopify, getGoogle, getMeta } from '../../../lib/tenant/credentials'
+import { withTenantContext, getShopify, getGoogle, getMeta, getTikTok } from '../../../lib/tenant/credentials'
+import { spesaPerProvincia as tiktokPerProvincia, nomiLuoghi as tiktokLuoghi } from '../../../lib/tiktok/api'
 import { getRange } from '../../../lib/metaRange'
 import { swrSnapshot } from '../../../lib/cache/swr'
 import { clausolaSenzaCanali } from '../../../lib/shopify/koongo'
@@ -368,6 +369,55 @@ async function spesaGooglePerRegione(range) {
   } catch (e) { return { errore: `Google: ${String(e.message).slice(0, 120)}` } }
 }
 
+// TikTok Ads. Tre esiti, diversi fra loro:
+//   null        → TikTok non collegato: la sua spesa e' zero davvero, e per quel
+//                 cliente la risposta resta identica a prima (nessun campo in piu');
+//   { errore }  → collegato ma non letto (o letto senza poter dare un nome alle
+//                 regioni): il totale e il MER non si calcolano, come per Meta e Google;
+//   { perRegione, totale, sconosciute } → letto.
+async function spesaTikTokPerRegione(range) {
+  const tt = getTikTok()
+  if (!tt?.accessToken || !tt?.advertiserId) return null
+  try {
+    const base = { token: tt.accessToken, advertiserId: tt.advertiserId }
+    const [rep, luoghi] = await Promise.all([tiktokPerProvincia({ ...base, ...range }), tiktokLuoghi(base)])
+    if (rep.troncato) return { errore: 'TikTok: troppe righe per regione, spesa incompleta' }
+    // Spesa letta ma nessun nome: assegnarla tutta a "sconosciute" la farebbe
+    // sparire dalle righe senza dirlo.
+    if (rep.totale > 0 && luoghi.size === 0) return { errore: `TikTok: nomi delle regioni non disponibili (${luoghi.campi || 'nessun campo'})` }
+    // Nomi letti, ma nessuno corrisponde ai luoghi del report: i codici non sono
+    // gli stessi. Senza questo controllo tutta la spesa finirebbe fra le "non
+    // assegnate" e le regioni mostrerebbero zero.
+    if (rep.totale > 0 && ![...rep.perProvincia.keys()].some(id => luoghi.has(id))) {
+      return { errore: `TikTok: luoghi del report non riconosciuti (es. ${[...rep.perProvincia.keys()].slice(0, 3).join(', ')}; ${luoghi.campi || ''})` }
+    }
+    // Il paese di un luogo: si risale la catena dei "padri" fino al livello paese.
+    const paeseDi = (id) => {
+      let x = luoghi.get(id), giri = 0
+      while (x && giri < 6) {
+        if (x.livello === 'COUNTRY' || !x.padre) return x.codice || x.nome || null
+        x = luoghi.get(x.padre); giri += 1
+      }
+      return null
+    }
+    const perRegione = new Map(), sconosciute = new Map()
+    for (const [id, v] of rep.perProvincia.entries()) {
+      const info = luoghi.get(id)
+      const paese = info ? paeseDi(id) : null
+      // Se il paese e' noto e non e' l'Italia la riga e' estera, anche quando il
+      // nome somiglia a una regione italiana.
+      const italiana = !paese || /^(IT|ITA|Italy|Italia)$/i.test(paese)
+      const reg = info?.nome && italiana ? (regioneCanonica(info.nome) || regioneDiProvincia(info.nome)) : null
+      if (!reg) { const et = info?.nome ? `${info.nome}${paese ? ` (${paese})` : ''}` : `TikTok ${id}`; sconosciute.set(et, (sconosciute.get(et) || 0) + v.spesa); continue }
+      if (!perRegione.has(reg)) perRegione.set(reg, { spesa: 0, campagne: new Map() })
+      const r = perRegione.get(reg)
+      r.spesa += v.spesa
+      for (const [c, sp] of v.campagne.entries()) r.campagne.set(c, (r.campagne.get(c) || 0) + sp)
+    }
+    return { perRegione, totale: rep.totale, sconosciute }
+  } catch (e) { return { errore: `TikTok: ${String(e.message).slice(0, 120)}` } }
+}
+
 // Sessioni per REGIONE: la regione e' una dimensione di Shopify, quindi qui
 // il dato e' esatto. Restano fuori solo le sessioni di cui Shopify non
 // conosce la regione, contate a parte.
@@ -444,7 +494,7 @@ function resolveRange(sp) {
 
 async function calcola(range, canaliCliente = [], etichetta = null) {
   // Partono subito: girano mentre si sfogliano gli ordini, non dopo.
-  const inArrivo = Promise.all([spesaMetaPerRegione(range, etichetta), spesaGooglePerRegione(range), sessioniPerRegione(range)])
+  const inArrivo = Promise.all([spesaMetaPerRegione(range, etichetta), spesaGooglePerRegione(range), sessioniPerRegione(range), spesaTikTokPerRegione(range)])
   const province = new Map()   // nome provincia → aggregato
   const idProdotti = new Set()
   let ordiniTotali = 0, fatturatoTotale = 0
@@ -613,7 +663,8 @@ async function calcola(range, canaliCliente = [], etichetta = null) {
   }).sort((a, b) => b.fatturato - a.fatturato)
 
   // ── Le regioni: province sommate, con spesa e sessioni a fianco ─────────
-  const [metaSpesa, googleSpesa, sessReg] = await inArrivo
+  const [metaSpesa, googleSpesa, sessReg, tiktokSpesa] = await inArrivo
+  const conTikTok = tiktokSpesa != null
   const regioni = new Map()
   const nuovaRegione = (nome) => ({
     regione: nome, ordini: 0, lordo: 0, resi: 0, nuovi: 0, ritorno: 0, fatturatoRitorno: 0,
@@ -642,7 +693,7 @@ async function calcola(range, canaliCliente = [], etichetta = null) {
   }
   // Una regione dove si spende e non si vende deve comparire: e' la riga che
   // piu' interessa a chi decide dove tagliare.
-  for (const fonte of [metaSpesa, googleSpesa]) {
+  for (const fonte of [metaSpesa, googleSpesa, tiktokSpesa]) {
     for (const nome of (fonte?.perRegione?.keys?.() || [])) if (!regioni.has(nome)) regioni.set(nome, nuovaRegione(nome))
   }
   const campagneDi = (fonte, nome, piattaforma) => [...(fonte?.perRegione?.get(nome)?.campagne?.entries?.() || [])]
@@ -653,7 +704,8 @@ async function calcola(range, canaliCliente = [], etichetta = null) {
     const spesaGoogle = googleSpesa?.perRegione?.get(r.regione)?.spesa ?? (googleSpesa?.errore ? null : 0)
     // Se una delle due fonti e' in errore il totale NON si calcola: sommare
     // quello che c'e' lo farebbe sembrare un totale, e non lo e'.
-    const spesa = (spesaMeta == null || spesaGoogle == null) ? null : spesaMeta + spesaGoogle
+    const spesaTikTok = !conTikTok ? 0 : (tiktokSpesa.perRegione?.get(r.regione)?.spesa ?? (tiktokSpesa.errore ? null : 0))
+    const spesa = (spesaMeta == null || spesaGoogle == null || spesaTikTok == null) ? null : spesaMeta + spesaGoogle + spesaTikTok
     const sessioni = sessReg?.perRegione?.get(r.regione) ?? null
     return {
       regione: r.regione,
@@ -668,6 +720,7 @@ async function calcola(range, canaliCliente = [], etichetta = null) {
       cro: sessioni > 0 ? Math.round((r.ordini / sessioni) * 10000) / 100 : null,
       spesaMeta: spesaMeta == null ? null : r2(spesaMeta),
       spesaGoogle: spesaGoogle == null ? null : r2(spesaGoogle),
+      ...(conTikTok ? { spesaTikTok: spesaTikTok == null ? null : r2(spesaTikTok) } : {}),
       spesa: spesa == null ? null : r2(spesa),
       // Fatturato per euro speso, e quanto costa un ordine: i due numeri su
       // cui si decide se una regione merita il suo budget.
@@ -678,7 +731,7 @@ async function calcola(range, canaliCliente = [], etichetta = null) {
       categorie: [...r.categorie.entries()].map(([categoria, fatturato]) => ({ categoria, fatturato: r2(fatturato) })).sort((a, b) => b.fatturato - a.fatturato),
       generi: [...r.generi.entries()].map(([genere, fatturato]) => ({ genere, fatturato: r2(fatturato) })).sort((a, b) => b.fatturato - a.fatturato),
       prodotti: [...r.prodotti.values()].sort((a, b) => b.fatturato - a.fatturato).slice(0, 12).map(x => ({ ...x, fatturato: r2(x.fatturato) })),
-      campagne: [...campagneDi(metaSpesa, r.regione, 'Meta'), ...campagneDi(googleSpesa, r.regione, 'Google')].sort((a, b) => b.spesa - a.spesa),
+      campagne: [...campagneDi(metaSpesa, r.regione, 'Meta'), ...campagneDi(googleSpesa, r.regione, 'Google'), ...campagneDi(tiktokSpesa, r.regione, 'TikTok')].sort((a, b) => b.spesa - a.spesa),
     }
   }).sort((a, b) => (b.spesa ?? 0) - (a.spesa ?? 0))
 
@@ -697,6 +750,7 @@ async function calcola(range, canaliCliente = [], etichetta = null) {
     spesaRegioni: {
       meta: metaSpesa?.errore ? { errore: metaSpesa.errore } : { totale: r2(metaSpesa?.totale), fuoriItalia: elenco(metaSpesa?.sconosciute) },
       google: googleSpesa?.errore ? { errore: googleSpesa.errore } : { totale: r2(googleSpesa?.totale), fuoriItalia: elenco(googleSpesa?.sconosciute) },
+      ...(conTikTok ? { tiktok: tiktokSpesa.errore ? { errore: tiktokSpesa.errore } : { totale: r2(tiktokSpesa.totale), fuoriItalia: elenco(tiktokSpesa.sconosciute) } } : {}),
       sessioni: sessReg?.errore ? { errore: sessReg.errore } : { totale: sessReg?.totale, nonAssegnate: elenco(sessReg?.sconosciute) },
       merMedio: totSpesa > 0 ? r2(totFatt / totSpesa) : null,
       provinceSenzaRegione,
@@ -745,7 +799,11 @@ export async function GET(req) {
     const { storeUrl, adminToken } = getShopify() || {}
     if (!storeUrl || !adminToken) return NextResponse.json(rispostaVuota(range, 'nessunShopify'))
     // @2: etichetta dei negozi fisici per cliente, categoria dal tipo di prodotto, controllo del mercato.
-    return swrSnapshot(req, { tab: 'kpiProvinceTotali@2', ttlMs: 6 * ORE, compute: async () => {
+    // Chi ha TikTok collegato ha una chiave sua: cosi' non riceve lo snapshot di
+    // prima (senza TikTok) e agli altri clienti non si ricalcola niente.
+    const tt = getTikTok()
+    const chiaveTT = (tt?.accessToken && tt?.advertiserId) ? `:tt${tt.advertiserId}` : ''
+    return swrSnapshot(req, { tab: `kpiProvinceTotali@2${chiaveTT}`, ttlMs: 6 * ORE, compute: async () => {
       try {
         // Un negozio che vende soprattutto fuori dall'Italia: province e regioni italiane non si
         // calcolano, e non si chiamano Shopify, Meta e Google per niente.
@@ -757,7 +815,7 @@ export async function GET(req) {
         // conserva: prima la risposta con l'errore dentro restava in cache 6 ORE e veniva
         // riservita a tutti — per questo "Rate limited" sembrava capitare cosi' spesso.
         // "Non collegato" invece e' uno stato, non un inciampo: quello si puo' conservare.
-        const inciampi = ['meta', 'google', 'sessioni'].filter(k => { const e = out?.spesaRegioni?.[k]?.errore; return e && !/non collegat/i.test(e) })
+        const inciampi = ['meta', 'google', 'tiktok', 'sessioni'].filter(k => { const e = out?.spesaRegioni?.[k]?.errore; return e && !/non collegat/i.test(e) })
         // Shopify ha dato l'ultimo dato buono invece di quello nuovo: si mostra, ma non si conserva.
         if (out?.fuori?.datiVecchi) inciampi.push('shopify')
         return inciampi.length ? { ...out, inRitardo: inciampi, __noCache: true } : out

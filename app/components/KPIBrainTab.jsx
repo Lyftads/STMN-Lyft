@@ -361,6 +361,8 @@ export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeekl
     { id: 'cro', label: t('kpi.provCro', null, 'Conversione') },
     { id: 'spesaMeta', label: t('kpi.regMeta', null, 'Spesa Meta') },
     { id: 'spesaGoogle', label: t('kpi.regGoogle', null, 'Spesa Google') },
+    // TikTok: la colonna esiste solo per chi l'ha collegato.
+    ...(province?.spesaRegioni?.tiktok ? [{ id: 'spesaTikTok', label: t('kpi.regTikTok', null, 'Spesa TikTok') }] : []),
     { id: 'spesa', label: t('kpi.regSpend', null, 'Spesa totale') },
     { id: 'mer', label: 'MER' },
     { id: 'cpo', label: t('kpi.regCpo', null, 'Costo per ordine') },
@@ -1087,12 +1089,13 @@ export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeekl
                   const maxQuota = Math.max(1, ...R.map(x => Math.max(x.quotaSpesa || 0, x.quotaFatturato || 0)))
                   const tot = R.reduce((a, x) => ({
                     ordini: a.ordini + x.ordini, fatturato: a.fatturato + x.fatturato, sessioni: a.sessioni + (x.sessioni || 0),
-                    meta: a.meta + (x.spesaMeta || 0), google: a.google + (x.spesaGoogle || 0), spesa: a.spesa + (x.spesa || 0),
-                  }), { ordini: 0, fatturato: 0, sessioni: 0, meta: 0, google: 0, spesa: 0 })
+                    meta: a.meta + (x.spesaMeta || 0), google: a.google + (x.spesaGoogle || 0), tiktok: a.tiktok + (x.spesaTikTok || 0), spesa: a.spesa + (x.spesa || 0),
+                  }), { ordini: 0, fatturato: 0, sessioni: 0, meta: 0, google: 0, tiktok: 0, spesa: 0 })
+                  const conTikTok = !!sr.tiktok
                   const spesaCompleta = R.every(x => x.spesa != null)
-                  const FAM = { ordini:'fam-vendite', fatturato:'fam-vendite', sessioni:'fam-traffico', cro:'fam-traffico', spesaMeta:'fam-pub', spesaGoogle:'fam-pub', spesa:'fam-pub', mer:'fam-resa', cpo:'fam-resa' }
+                  const FAM = { ordini:'fam-vendite', fatturato:'fam-vendite', sessioni:'fam-traffico', cro:'fam-traffico', spesaMeta:'fam-pub', spesaGoogle:'fam-pub', spesaTikTok:'fam-pub', spesa:'fam-pub', mer:'fam-resa', cpo:'fam-resa' }
                   const PRIMA = new Set(['ordini', 'sessioni', 'spesaMeta', 'mer'])
-                  const LOGO = { spesaMeta: 'meta', spesaGoogle: 'google', sessioni: 'shopify' }
+                  const LOGO = { spesaMeta: 'meta', spesaGoogle: 'google', spesaTikTok: 'tiktok', sessioni: 'shopify' }
                   const sessTotali = sr.sessioni?.totale ?? null
                   const sessSenzaRegione = (sr.sessioni?.nonAssegnate || []).reduce((a, x) => a + (x.valore || 0), 0)
                   const croTotale = sessTotali > 0 ? Math.round((tot.ordini / sessTotali) * 10000) / 100 : croMedio
@@ -1107,13 +1110,13 @@ export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeekl
                         <span>{t('kpi.regLegHint', null, 'quando la gialla supera la verde, la regione costa più di quel che rende')}</span>
                       </div>
                       <div className="m-scrollx" style={{overflowX:'auto',maxWidth:'100%'}}>
-                        <table className="tabella-ferma reg-tab" style={{minWidth:940}}>
+                        <table className="tabella-ferma reg-tab" style={{minWidth: conTikTok ? 1030 : 940}}>
                           <thead>
                             <tr className="reg-fasce">
                               <th className="reg-vuota reg-primo" />
                               <th colSpan={2} className="fam fam-vendite"><span style={{display:'inline-flex',alignItems:'center',gap:6}}><PlatformIcon platform="shopify" size={11} />{t('kpi.regFamSales', null, 'Vendite')}</span></th>
                               <th colSpan={2} className="fam fam-traffico">{t('kpi.regFamTraffic', null, 'Traffico')}</th>
-                              <th colSpan={3} className="fam fam-pub">{t('kpi.regFamAds', null, 'Pubblicità')}</th>
+                              <th colSpan={conTikTok ? 4 : 3} className="fam fam-pub">{t('kpi.regFamAds', null, 'Pubblicità')}</th>
                               <th colSpan={2} className="fam fam-resa">{t('kpi.regFamYield', null, 'Resa')}</th>
                             </tr>
                             <tr className="reg-colonne">
@@ -1162,6 +1165,7 @@ export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeekl
                                 <td className="fam-traffico"><span className={`reg-pillola ${giudizio(r.cro, croMedio)}`}>{r.cro == null ? '—' : `${r.cro.toLocaleString(localeNumeri(), { useGrouping: 'always' })}%`}</span></td>
                                 <td className="fam-pub stacco">{r.spesaMeta == null ? '—' : money(r.spesaMeta)}</td>
                                 <td className="fam-pub">{r.spesaGoogle == null ? '—' : money(r.spesaGoogle)}</td>
+                                {conTikTok && <td className="fam-pub">{r.spesaTikTok == null ? '—' : money(r.spesaTikTok)}</td>}
                                 <td className="fam-pub">
                                   <div className="reg-valore">{r.spesa == null ? '—' : money(r.spesa)}</div>
                                   {r.spesa != null && <div className="reg-barra"><div className="reg-barra-piena" style={{width:`${Math.max(2, (r.spesa / maxSpesa) * 100)}%`}} /></div>}
@@ -1186,6 +1190,7 @@ export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeekl
                               <td>{croTotale == null ? '—' : `${croTotale.toLocaleString(localeNumeri(), { useGrouping: 'always' })}%`}</td>
                               <td className="stacco">{sr.meta?.errore ? '—' : money(tot.meta)}</td>
                               <td>{sr.google?.errore ? '—' : money(tot.google)}</td>
+                              {conTikTok && <td>{sr.tiktok?.errore ? '—' : money(tot.tiktok)}</td>}
                               <td>{spesaCompleta ? money(tot.spesa) : '—'}</td>
                               <td className="stacco">{merMedio == null ? '—' : `${merMedio.toLocaleString(localeNumeri(), { useGrouping: 'always' })}×`}</td>
                               <td>{spesaCompleta && tot.ordini > 0 ? money(tot.spesa / tot.ordini) : '—'}</td>
@@ -1203,6 +1208,7 @@ export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeekl
                     'La spesa è quella di tutto il periodo, comprese le campagne oggi spente: una campagna che ha speso conta, anche se non gira più. Meta e Google misurano dove si trovava chi ha visto l’annuncio; le vendite dove è stato spedito l’ordine.')}</div>
                   {sr.meta?.errore && <div style={{color:'#ef4444'}}>{t('kpi.regMetaErr', { e: sr.meta.errore }, `Spesa Meta non disponibile (${sr.meta.errore}): il totale e il MER non si calcolano.`)}</div>}
                   {sr.google?.errore && <div style={{color:'#ef4444'}}>{t('kpi.regGoogleErr', { e: sr.google.errore }, `Spesa Google non disponibile (${sr.google.errore}): il totale e il MER non si calcolano.`)}</div>}
+                  {sr.tiktok?.errore && <div style={{color:'#ef4444'}}>{t('kpi.regTikTokErr', { e: sr.tiktok.errore }, `Spesa TikTok non disponibile (${sr.tiktok.errore}): il totale e il MER non si calcolano.`)}</div>}
                   {!sr.sessioni?.errore && sr.sessioni?.totale > 0 && (
                     <div>{t('kpi.regSessNote', { n: sr.sessioni.totale.toLocaleString(localeNumeri(), { useGrouping: 'always' }) },
                       `Sessioni di Shopify, solo Italia: ${sr.sessioni.totale.toLocaleString(localeNumeri(), { useGrouping: 'always' })} nel periodo, le stesse che leggi nel pannello Shopify filtrando per paese. Quelle di cui Shopify non rileva la regione stanno nel totale, non nelle righe.`)}</div>
@@ -1210,9 +1216,9 @@ export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeekl
                   {sr.sessioni?.errore && (/rate limit|riprova|retry/i.test(sr.sessioni.errore)
                     ? <div style={{ color: 'var(--text3)' }}>{t('kpi.regSessWait', null, 'Sessioni in aggiornamento: Shopify ha chiesto di attendere, riprovo da solo tra poco.')}</div>
                     : <div style={{color:'#ef4444'}}>{t('kpi.regSessErr', { e: sr.sessioni.errore }, `Sessioni non disponibili (${sr.sessioni.errore}).`)}</div>)}
-                  {[...(sr.meta?.fuoriItalia || []), ...(sr.google?.fuoriItalia || [])].length > 0 && (
-                    <div>{t('kpi.regOutside', { v: money([...(sr.meta?.fuoriItalia || []), ...(sr.google?.fuoriItalia || [])].reduce((a, x) => a + x.valore, 0)) },
-                      `Spesa fuori dalle regioni italiane o senza regione: ${money([...(sr.meta?.fuoriItalia || []), ...(sr.google?.fuoriItalia || [])].reduce((a, x) => a + x.valore, 0))}, non compresa qui.`)}</div>
+                  {[...(sr.meta?.fuoriItalia || []), ...(sr.google?.fuoriItalia || []), ...(sr.tiktok?.fuoriItalia || [])].length > 0 && (
+                    <div>{t('kpi.regOutside', { v: money([...(sr.meta?.fuoriItalia || []), ...(sr.google?.fuoriItalia || []), ...(sr.tiktok?.fuoriItalia || [])].reduce((a, x) => a + x.valore, 0)) },
+                      `Spesa fuori dalle regioni italiane o senza regione: ${money([...(sr.meta?.fuoriItalia || []), ...(sr.google?.fuoriItalia || []), ...(sr.tiktok?.fuoriItalia || [])].reduce((a, x) => a + x.valore, 0))}, non compresa qui.`)}</div>
                   )}
                   {(sr.provinceSenzaRegione || []).length > 0 && (
                     <div>{t('kpi.regNoRegion', { l: sr.provinceSenzaRegione.map(x => x.provincia).join(', ') },
@@ -1827,9 +1833,11 @@ function ProvinciaDetailModal({ riga, regione = false, onClose, onPrecedente, on
 
           {regione && (
             <>
-              <div className="m-grid2" style={{display:'grid',gridTemplateColumns:'repeat(4, minmax(0,1fr))',gap:12,marginBottom:14}}>
+              {/* Con TikTok le schede sono cinque: una colonna in piu', cosi' l'ultima non resta sola a capo. */}
+              <div className="m-grid2" style={{display:'grid',gridTemplateColumns:`repeat(${riga.spesaTikTok !== undefined ? 5 : 4}, minmax(0,1fr))`,gap:12,marginBottom:14}}>
                 {kpi(t('kpi.regMeta', null, 'Spesa Meta'), riga.spesaMeta == null ? '—' : money(riga.spesaMeta))}
                 {kpi(t('kpi.regGoogle', null, 'Spesa Google'), riga.spesaGoogle == null ? '—' : money(riga.spesaGoogle))}
+                {riga.spesaTikTok !== undefined && kpi(t('kpi.regTikTok', null, 'Spesa TikTok'), riga.spesaTikTok == null ? '—' : money(riga.spesaTikTok))}
                 {kpi('MER', riga.mer == null ? '—' : `${riga.mer.toLocaleString(localeNumeri(), { useGrouping: 'always' })}×`,
                   riga.quotaSpesa != null ? t('kpi.regShare', { s: riga.quotaSpesa, f: riga.quotaFatturato ?? 0 }, `${riga.quotaSpesa}% spesa · ${riga.quotaFatturato ?? 0}% vendite`) : null)}
                 {kpi(t('kpi.regCpo', null, 'Costo per ordine'), riga.cpo == null ? '—' : money(riga.cpo))}

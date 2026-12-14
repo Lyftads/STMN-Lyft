@@ -79,6 +79,7 @@ const GoogleKpiTab = Pigra('GoogleKpiTab', () => import('./components/GoogleKpiT
 const GoogleDetailTab = Pigra('GoogleDetailTab', () => import('./components/GoogleDetailTab'))
 const TikTokKpiTab = Pigra('TikTokKpiTab', () => import('./components/TikTokKpiTab'))
 const TikTokDetailTab = Pigra('TikTokDetailTab', () => import('./components/TikTokDetailTab'))
+const TikTokCreativeTab = Pigra('TikTokCreativeTab', () => import('./components/TikTokCreativeTab'))
 const GoogleProductsTab = Pigra('GoogleProductsTab', () => import('./components/GoogleProductsTab'))
 const GoogleVerdictsTab = Pigra('GoogleVerdictsTab', () => import('./components/GoogleVerdictsTab'))
 const CorrispettiviTab = Pigra('CorrispettiviTab', () => import('./components/CorrispettiviTab'))
@@ -2675,6 +2676,7 @@ export default function App() {
       // la route risponde subito «non collegato», senza chiamare TikTok.
       ['tiktok-kpi:last_7d::', () => fetch('/api/tiktok-kpi?preset=last_7d').then(r => r.json())],
       ['tiktok-detail:last_7d::', () => fetch('/api/tiktok-detail?preset=last_7d&level=campaigns').then(r => r.json())],
+      ['tiktok-creative:last_7d::', () => fetch('/api/tiktok-creative?preset=last_7d').then(r => r.json())],
       // Creative Fatigue (last_28d)
       ['creative-fatigue:last_28d:',
         () => fetch('/api/creative-fatigue?preset=last_28d').then(r => r.json()),
@@ -4683,6 +4685,10 @@ export default function App() {
 
 {tab === 'tiktokDetail' && (
   <TikTokDetailTab />
+)}
+
+{tab === 'tiktokCreative' && (
+  <TikTokCreativeTab />
 )}
 
 {tab === 'googleProducts' && (

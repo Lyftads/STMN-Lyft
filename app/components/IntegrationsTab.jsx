@@ -5,6 +5,7 @@ import Icon from './ui/Icon'
 import NangoConnectButton from './NangoConnectButton'
 import MetaConnectButton from './MetaConnectButton'
 import GoogleConnectButton from './GoogleConnectButton'
+import TikTokConnectButton from './TikTokConnectButton'
 import { useI18n } from '../../lib/i18n/I18nProvider'
 import { ComeSiFa, SchedaChiave, SchedaCalendario, useChiavi } from './IntegrazioniGuide'
 import { leggi, inMemoria } from '../../lib/clientCache'
@@ -387,7 +388,7 @@ export default function IntegrationsTab() {
     <div>
       {NANGO_PROVIDERS.length > 0 && (
         <div style={{ marginBottom: 36 }}>
-          {sectionHeader(t('integrations.connectViaOauth', null, 'Collega via OAuth'), NANGO_PROVIDERS.length + 4, 'var(--text2)')}
+          {sectionHeader(t('integrations.connectViaOauth', null, 'Collega via OAuth'), NANGO_PROVIDERS.length + 5, 'var(--text2)')}
           {/* 3 card per riga (responsive: scende a 2/1 su schermi stretti). Ogni
               card è in colonna: logo+titolo+desc in alto, controllo di connessione
               su una RIGA dedicata sotto → niente testi sovrapposti. */}
@@ -410,6 +411,10 @@ export default function IntegrationsTab() {
             <OAuthCard domain="ads.google.com" name="Google Ads" desc={t('integrations.adsDesc', null, 'Spesa, conversioni, campagne')}>
               <GoogleConnectButton service="ads" />
               <ComeSiFa id="ads" />
+            </OAuthCard>
+            <OAuthCard domain="tiktok.com" name="TikTok Ads" desc={t('integrations.descTikTok', null, 'Ads · spesa, acquisti, campagne, video')}>
+              <TikTokConnectButton />
+              <ComeSiFa id="tiktok" />
             </OAuthCard>
 
             {/* Omnisend: niente OAuth → API key diretta (salvata su companies). */}

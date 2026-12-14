@@ -20,6 +20,7 @@ export const GUIDE = {
   meta: { passi: 3, link: [{ k: 'guida.meta.l1', href: 'https://business.facebook.com/settings' }] },
   google: { passi: 3, link: [{ k: 'guida.google.l1', href: 'https://analytics.google.com/' }, { k: 'guida.google.l2', href: 'https://search.google.com/search-console' }] },
   ads: { passi: 2, link: [{ k: 'guida.ads.l1', href: 'https://ads.google.com/' }] },
+  tiktok: { passi: 3, link: [{ k: 'guida.tiktok.l1', href: 'https://ads.tiktok.com/' }] },
   klaviyo: { passi: 3, link: [{ k: 'guida.klaviyo.l1', href: 'https://www.klaviyo.com/settings/account/users' }] },
   calendario: { passi: 3, link: [{ k: 'guida.calendario.l1', href: 'https://calendar.google.com/' }] },
   posta: { passi: 4, link: [{ k: 'guida.posta.l1', href: 'https://myaccount.google.com/signinoptions/two-step-verification' }, { k: 'guida.posta.l2', href: 'https://myaccount.google.com/apppasswords' }] },

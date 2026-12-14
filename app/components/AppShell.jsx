@@ -253,6 +253,14 @@ export default function AppShell({
       ],
     },
     {
+      title: 'TikTok',
+      color: '#8e8e98',
+      items: [
+        { id: 'tiktokDetail', label: 'TikTok Detail', icon: <Icon name="list" /> },
+        { id: 'tiktokKpi', label: 'TikTok KPI', icon: <Icon name="gauge" /> },
+      ],
+    },
+    {
       // Gruppo intero che il fork aveva cancellato: l'incrementalità (MMM-lite) e
       // il geo-lift sono fra le cose che i clienti paganti comprano.
       title: 'Incrementality',
@@ -652,7 +660,7 @@ export default function AppShell({
               <NotificationsBell onNavigate={goTo} />
               {/* Tab che hanno il loro Aggiorna interno → nascondiamo
                   il bottone globale per non duplicarlo */}
-              {onRefresh && !['weekly','monthly','quarter','year','metaDetail','metaKpi','googleDetail','googleKpi','googleVerdicts','googleBudgetAdvisor','forecast','scheduledReports','cro','kpiBrain','webScanner','seoAudit','pnl','corrispettivi','clienti','inventory','productPerformance','productCosts','googleProducts','metaLeadgen','ltvCohorts'].includes(tab) && (
+              {onRefresh && !['weekly','monthly','quarter','year','metaDetail','metaKpi','googleDetail','googleKpi','tiktokDetail','tiktokKpi','googleVerdicts','googleBudgetAdvisor','forecast','scheduledReports','cro','kpiBrain','webScanner','seoAudit','pnl','corrispettivi','clienti','inventory','productPerformance','productCosts','googleProducts','metaLeadgen','ltvCohorts'].includes(tab) && (
                 <BottoneIcona icona="refresh" titolo={loading ? t('shell.refreshing') : t('shell.refresh')} onClick={onRefresh} disabled={loading} gira={loading} />
               )}
               {/* Nei report il PDF sta nella barra della tab, come in Weekly:

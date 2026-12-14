@@ -1,7 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { NextResponse } from 'next/server'
-import { withTenantContext, getShopify, getMeta, getKlaviyo, getGoogle, getEmailProvider, getEffectiveTenantId } from '../../../lib/tenant/credentials'
+import { withTenantContext, getShopify, getMeta, getKlaviyo, getGoogle, getTikTok, getEmailProvider, getEffectiveTenantId } from '../../../lib/tenant/credentials'
 
 // Stato integrazioni del WORKSPACE EFFETTIVO (cliente agency se switchato).
 // PRIMA leggeva solo process.env (= credenziali di STMN) → OGNI workspace, anche
@@ -14,6 +14,7 @@ export async function GET(req) {
     const meta = getMeta()
     const google = getGoogle()
     const klaviyo = getKlaviyo()
+    const tiktok = getTikTok()
     const emailProvider = getEmailProvider()
 
     const integrations = [
@@ -73,7 +74,8 @@ export async function GET(req) {
         description: 'Track TikTok ad performance and spend',
         category: 'Advertising',
         domain: 'tiktok.com',
-        active: false, // nessuna connessione TikTok per-tenant ancora
+        // Collegato davvero = token E account pubblicitario scelto: col solo token non si legge niente.
+        active: !!(tiktok?.accessToken && tiktok?.advertiserId),
         setupUrl: 'https://business-api.tiktok.com/portal/apps',
         scope: 'workspace',
       },

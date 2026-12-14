@@ -73,7 +73,7 @@ const ICONS = {
 }
 
 // Platforms that look better on dark background
-const BG_DARK = new Set(['tiktok', 'openai'])
+const BG_DARK = new Set(['openai'])
 
 export default function PlatformIcon({ platform, size = 20 }) {
   const cdn = CDN_BRANDS[platform]

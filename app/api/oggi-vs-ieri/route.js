@@ -3,7 +3,8 @@ export const runtime = 'nodejs'
 export const maxDuration = 45
 
 import { NextResponse } from 'next/server'
-import { withTenantContext, getMeta, getGoogle, getShopify } from '../../../lib/tenant/credentials'
+import { withTenantContext, getMeta, getGoogle, getShopify, getTikTok } from '../../../lib/tenant/credentials'
+import { spesaPerOra } from '../../../lib/tiktok/api'
 import { swrSnapshot } from '../../../lib/cache/swr'
 import { shopifyql } from '../../../lib/shopify/shopifyql'
 import { FUSO_PREDEFINITO } from '../../../lib/periodi'
@@ -165,29 +166,38 @@ async function googleAOre(ieri, oggi) {
   return spesa
 }
 
+// TikTok Ads: spesa per ora dei due giorni. `null` = non collegato (non conta fra
+// le piattaforme da aspettare); se e' collegato e non risponde, l'errore sale.
+async function tiktokAOre(ieri, oggi) {
+  const tt = getTikTok()
+  if (!tt?.accessToken || !tt?.advertiserId) return null
+  return spesaPerOra({ token: tt.accessToken, advertiserId: tt.advertiserId, giorni: [ieri, oggi] })
+}
+
 export async function GET(req) {
   return withTenantContext(req, async () => swrSnapshot(req, { tab: 'oggiVsIeri@3', ttlMs: 10 * 60_000, giornaliero: true, compute: async () => {
     const fuso = await fusoNegozio()
     const { oggi, ora, minuti } = adesso(fuso)
     const ieri = ieriDi(oggi)
-    const [sh, me, go] = await Promise.allSettled([shopifyAOre(ieri, oggi, fuso), metaAOre(ieri, oggi), googleAOre(ieri, oggi)])
-    const errori = [sh, me, go].filter(x => x.status === 'rejected').map(x => String(x.reason?.message || x.reason).slice(0, 100))
+    const [sh, me, go, tk] = await Promise.allSettled([shopifyAOre(ieri, oggi, fuso), metaAOre(ieri, oggi), googleAOre(ieri, oggi), tiktokAOre(ieri, oggi)])
+    const errori = [sh, me, go, tk].filter(x => x.status === 'rejected').map(x => String(x.reason?.message || x.reason).slice(0, 100))
     const s = sh.status === 'fulfilled' ? sh.value : null
     const m = me.status === 'fulfilled' ? me.value : null
     const g = go.status === 'fulfilled' ? go.value : null
+    const k = tk.status === 'fulfilled' ? tk.value : null
     // Senza Shopify il confronto non ha senso: meglio nessun dato (la Dashboard torna al
     // confronto di prima) che un «ieri» fatto di soli zeri, che farebbe sembrare tutto in crescita.
     if (!s) return { ok: false, error: errori[0] || 'Shopify non collegato', __noCache: true }
     const a = (serie, giorno, h = ora, mm = minuti) => (serie ? finoA(serie[giorno], h, mm) : null)
     const arr = (v) => (v == null ? null : r2(v)), int = (v) => (v == null ? null : Math.round(v))
     const quadro = (giorno, h, mm) => {
-      const fat = a(s.venduto, giorno, h, mm), spM = a(m?.spesa, giorno, h, mm), spG = a(g, giorno, h, mm)
+      const fat = a(s.venduto, giorno, h, mm), spM = a(m?.spesa, giorno, h, mm), spG = a(g, giorno, h, mm), spT = a(k, giorno, h, mm)
       // La spesa totale vale solo se l'hanno data TUTTE le piattaforme collegate: meta' spesa = MER doppio.
-      const spesa = (me.status === 'fulfilled' && go.status === 'fulfilled') ? (spM || 0) + (spG || 0) : null
+      const spesa = (me.status === 'fulfilled' && go.status === 'fulfilled' && tk.status === 'fulfilled') ? (spM || 0) + (spG || 0) + (spT || 0) : null
       return {
         fatturato: arr(fat), ordini: int(a(s.ordini, giorno, h, mm)), nuovi: int(a(s.nuovi, giorno, h, mm)), abituali: int(a(s.abituali, giorno, h, mm)),
         sessioni: int(a(s.sessioni, giorno, h, mm)),
-        spesaMeta: arr(spM), spesaGoogle: arr(spG), spesa: arr(spesa),
+        spesaMeta: arr(spM), spesaGoogle: arr(spG), spesaTikTok: arr(spT), spesa: arr(spesa),
         impressioni: int(a(m?.impressioni, giorno, h, mm)), clic: int(a(m?.clic, giorno, h, mm)),
         mer: fat != null && spesa > 0 ? r2(fat / spesa) : null,
       }

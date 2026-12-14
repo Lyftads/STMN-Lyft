@@ -155,7 +155,7 @@ export default function PnLTab({ data = [] }) {
   // spesa ads per mese dal data mensile dell'app
   const adByMonth = useMemo(() => {
     const m = {}
-    for (const r of (data || [])) { if (r?.month) m[r.month] = (Number(r.metaSpend) || 0) + (Number(r.googleSpend) || 0) }
+    for (const r of (data || [])) { if (r?.month) m[r.month] = (Number(r.metaSpend) || 0) + (Number(r.googleSpend) || 0) + (Number(r.tiktokSpend) || 0) }
     return m
   }, [data])
 
@@ -166,10 +166,12 @@ export default function PnLTab({ data = [] }) {
     const m = {}
     for (const r of (data || [])) {
       if (!r?.month) continue
-      m[r.month] = { meta: Number(r.metaSpend) || 0, google: Number(r.googleSpend) || 0 }
+      m[r.month] = { meta: Number(r.metaSpend) || 0, google: Number(r.googleSpend) || 0, tiktok: Number(r.tiktokSpend) || 0 }
     }
     return m
   }, [data])
+  // TikTok Ads: la riga compare solo a chi ha spesa TikTok in almeno un mese.
+  const haTikTok = useMemo(() => (data || []).some(r => Number(r?.tiktokSpend) > 0), [data])
 
   // Fatturato (incl. IVA) dal monthly dell'app. Qui si RIMETTE dentro il
   // marketplace: nelle altre tab il fatturato ne e' privo apposta (non l'ha
@@ -209,6 +211,7 @@ export default function PnLTab({ data = [] }) {
       const ads = (adByMonth[s.month] ?? 0) + adsDts
       const adsMeta = (adsByChannel[s.month]?.meta ?? 0) + adsDts
       const adsGoogle = adsByChannel[s.month]?.google ?? 0
+      const adsTikTok = adsByChannel[s.month]?.tiktok ?? 0
       // Fee gateway: Shopify Payments = reale (o stima % sulla sua quota); gli altri
       // gateway (PayPal/Klarna/Scalapay/…) = loro quota di fatturato × % impostata.
       const base = s.totalSales
@@ -238,7 +241,7 @@ export default function PnLTab({ data = [] }) {
       const ebitPct = ebit != null && net > 0 ? (ebit / net) * 100 : null
       // Fatturato (incl. IVA): dal monthly app (come le altre tab); fallback a total_sales ShopifyQL
       const fatturato = (fattByMonth[s.month] != null && fattByMonth[s.month] > 0) ? fattByMonth[s.month] : s.totalSales
-      return { ...s, koongo: koongoRev, fatturato, net, cogs, grossMargin, ads, adsMeta, adsDts, adsGoogle, fee, packaging, shipCost, marketplaceFee, contrib, fixed: fixedTotal, ebit, ebitPct }
+      return { ...s, koongo: koongoRev, fatturato, net, cogs, grossMargin, ads, adsMeta, adsDts, adsGoogle, adsTikTok, fee, packaging, shipCost, marketplaceFee, contrib, fixed: fixedTotal, ebit, ebitPct }
     })
   }, [state.series, state.feesByMonth, state.gatewayMix, state.cogsByMonth, state.cogsRatio, cogsRatio, adByMonth, adsByChannel, dtsPerMese, fattByMonth, koongoByMonth, cfg, fixedTotal])
 
@@ -249,7 +252,7 @@ export default function PnLTab({ data = [] }) {
     return {
       grossSales: sum('grossSales'), taxes: sum('taxes'), net, cogs: sum('cogs'), grossMargin: sum('grossMargin'),
       fatturato: sum('fatturato'), koongo: sum('koongo'), marketplaceFee: sum('marketplaceFee'),
-      ads: sum('ads'), adsMeta: sum('adsMeta'), adsDts: sum('adsDts'), adsGoogle: sum('adsGoogle'),
+      ads: sum('ads'), adsMeta: sum('adsMeta'), adsDts: sum('adsDts'), adsGoogle: sum('adsGoogle'), adsTikTok: sum('adsTikTok'),
       fee: sum('fee'), packaging: sum('packaging'), shipCost: sum('shipCost'), contrib: sum('contrib'),
       fixed: fixedTotal * rows.length, ebit, ebitPct: net > 0 ? (ebit / net) * 100 : null, orders: sum('orders'),
     }
@@ -277,6 +280,7 @@ export default function PnLTab({ data = [] }) {
     // non c'e' (non porta traffico al sito), qui si' perche' e' un costo.
     haNegoziFisici && { label: t('pnl.lineAdsDts', null, 'di cui Drive to Store (negozi fisici)'), key: 'adsDts', fonte: ['meta'], neg: true, sub: true },
     { label: t('pnl.lineAdsGoogle', null, 'di cui Google'), key: 'adsGoogle', fonte: ['google'], neg: true, sub: true },
+    haTikTok && { label: t('pnl.lineAdsTikTok', null, 'di cui TikTok'), key: 'adsTikTok', fonte: ['tiktok'], neg: true, sub: true },
     { label: t('pnl.lineFee', null, 'Fee gateway'), key: 'fee', neg: true, badge: state.feesSource === 'shopify-payments' ? { text: t('pnl.badgeReal', null, 'reale'), real: true } : { text: t('pnl.badgeEst', null, 'stima'), real: false } },
     // Subito sotto la fee del gateway: sono la stessa cosa — una trattenuta di
     // chi incassa per conto tuo — e si leggono una sotto l'altra. Sempre a

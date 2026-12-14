@@ -21,7 +21,7 @@ import GoogleSegmentsPanel from './GoogleSegmentsPanel'
 import { useI18n } from '../../lib/i18n/I18nProvider'
 import { num, localeNumeri } from '../../lib/client/numeri'
 
-export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeeklyAll = [], metaWeeklyAll = [], googleDailyAll = [], onRefresh, loading, preset = 'today', setPreset }) {
+export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeeklyAll = [], metaWeeklyAll = [], googleDailyAll = [], tiktokDailyAll = [], onRefresh, loading, preset = 'today', setPreset }) {
   const { t, locale, intlLocale } = useI18n()
 
   const asNum = v => { const n = Number(v); return Number.isFinite(n) ? n : 0 }
@@ -34,12 +34,13 @@ export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeekl
     const spr = live?.shopifyPrevRange
     const mpr = live?.metaPrevRange
 
-    const compute = (s, m, g = {}) => {
+    const compute = (s, m, g = {}, tik = 0) => {
       const fat = asNum(s?.revenue), ord = asNum(s?.orders)
       const nc = asNum(s?.nc), rc = asNum(s?.rc)
       const ses = asNum(s?.sessions)
       const meta = asNum(m?.spend), goog = asNum(g.spend)
-      const spend = meta + goog
+      // TikTok Ads entra nella spesa totale (MER, CAC); zero per chi non l'ha collegato.
+      const spend = meta + goog + tik
       const impr = asNum(m?.impressions), clicks = asNum(m?.clicks)
       // Acquisti Meta (count) + valore acquisti Meta → ROAS EFFETTIVO della piattaforma
       // (valore acquisti Meta / spesa Meta), non il fatturato Shopify totale.
@@ -59,7 +60,7 @@ export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeekl
       // CAC per canale paid = spesa del canale / acquisizioni del canale
       // (Meta: acquisti; Google: conversioni). È il costo per acquisizione del canale.
       const cacMeta = safeDiv(meta, mPurch), cacGoogle = safeDiv(goog, gConv)
-      return { fat,ord,nc,rc,ses,meta,goog,spend,impr,clicks,aov,roas,mer,cac,ctr,cpc,cpm,repeatRate,ltv,
+      return { fat,ord,nc,rc,ses,meta,goog,tik,spend,impr,clicks,aov,roas,mer,cac,ctr,cpc,cpm,repeatRate,ltv,
                mPurch,mPurchVal,cacMeta,cacGoogle,
                gImpr,gClicks,gConv,gConvVal,gRoas,gCtr,gCpc,gCpm }
     }
@@ -111,8 +112,17 @@ export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeekl
     const gCur = curDaily.length ? sumGDaily(curDaily) : sumGMonthly(cur)
     const gPrev = prevDaily.length ? sumGDaily(prevDaily) : sumGMonthly(prevMonths)
 
-    return { current: compute(sr, mr, gCur), previous: compute(spr, mpr, gPrev), label, currentMonths: cur }
-  }, [data, live, cfg, googleDailyAll])
+    // Spesa TikTok del periodo: stessa regola di Google (giorni se il periodo sta nella
+    // finestra giornaliera, altrimenti la somma dei mesi).
+    const tikNelPeriodo = (since, until, mesi) => {
+      const giorni = (Array.isArray(tiktokDailyAll) ? tiktokDailyAll : []).filter(d => d?.date && since && until && d.date >= since && d.date <= until)
+      return giorni.length ? giorni.reduce((a, d) => a + asNum(d.spend), 0) : mesi.reduce((a, m) => a + asNum(m.tiktokSpend), 0)
+    }
+    const tCur = tikNelPeriodo(range?.since, range?.until, cur)
+    const tPrev = tikNelPeriodo(prevRange?.since, prevRange?.until, prevMonths)
+
+    return { current: compute(sr, mr, gCur, tCur), previous: compute(spr, mpr, gPrev, tPrev), label, currentMonths: cur }
+  }, [data, live, cfg, googleDailyAll, tiktokDailyAll])
 
   const availableMonths = data.filter(m => m.fatturato > 0 || m.totalSpend > 0)
 
@@ -478,6 +488,7 @@ export default function KPIBrainTab({ data, dataYear, live, cfg, S, shopifyWeekl
   const marketingSources = [
     { label: 'Meta Ads', value: c.meta },
     { label: 'Google Ads', value: c.goog },
+    { label: 'TikTok Ads', value: c.tik },
   ].filter(r => r.value > 0)
 
   const customerBreakdown = [

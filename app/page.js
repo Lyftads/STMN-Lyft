@@ -144,10 +144,12 @@ const meseMenoUnAnno = (m) => {
 // Le voci dei report, una volta sola per Weekly, Monthly, Quarter e Year.
 // L'ordine e' quello in cui si ragiona: cosa e' entrato, da chi, quanto e'
 // costato portarlo, quanto rende, quanta gente e' passata.
-const righeReport = ({ t, mostraKoongo, googleAuto, chiavi = {} }) => {
+const righeReport = ({ t, mostraKoongo, googleAuto, tiktokAuto, chiavi = {} }) => {
+  // TikTok compare solo a chi l'ha collegato: per gli altri la tabella resta quella di prima.
+  const conTikTok = !!tiktokAuto?.configured
   const k = { fatturato: 'fatturato', koongo: 'koongo', fatturNC: 'fatturNC', fatturRC: 'fatturRC',
     resi: 'resi', ordini: 'ordini', nc: 'nc', rc: 'rc', sessioni: 'sessioni',
-    metaSpend: 'metaSpend', googleSpend: 'googleSpend', totalSpend: 'totalSpend',
+    metaSpend: 'metaSpend', googleSpend: 'googleSpend', tiktokSpend: 'tiktokSpend', totalSpend: 'totalSpend',
     mer: 'mer', aMer: 'aMer', cac: 'cac', cpo: 'cpo', aov: 'aov', aovNC: 'aovNC', aovRC: 'aovRC',
     retention: 'retention', cro: 'cro', ltv: 'ltv', ratio: 'ratio', ...chiavi }
   const euro0 = v => f0(v)
@@ -170,9 +172,10 @@ const righeReport = ({ t, mostraKoongo, googleAuto, chiavi = {} }) => {
     { key: k.nc, fonte: ['shopify'], label: t('dash.newCustomersShort', null, 'Nuovi Clienti'), fmt: interi, noPct: true, sub: true },
     { key: k.rc, fonte: ['shopify'], label: t('dash.returningShort', null, 'Clienti Ritorno'), fmt: interi, noPct: true, sub: true, gapAfter: true },
 
-    { key: k.totalSpend, fonte: ['meta', 'google'], label: 'ADV', fmt: euro0, inverse: true, strong: true },
+    { key: k.totalSpend, fonte: conTikTok ? ['meta', 'google', 'tiktok'] : ['meta', 'google'], label: 'ADV', fmt: euro0, inverse: true, strong: true },
     { key: k.metaSpend, fonte: ['meta'], label: t('pnl.lineAdsMeta', null, 'di cui Meta'), fmt: euro0, inverse: true, sub: true },
-    { key: k.googleSpend, fonte: ['google'], label: t('pnl.lineAdsGoogle', null, 'di cui Google'), fmt: euro0, inverse: true, sub: true, badge: googleAuto?.configured ? null : t('pnl.badgeEst', null, 'stima'), gapAfter: true },
+    { key: k.googleSpend, fonte: ['google'], label: t('pnl.lineAdsGoogle', null, 'di cui Google'), fmt: euro0, inverse: true, sub: true, badge: googleAuto?.configured ? null : t('pnl.badgeEst', null, 'stima'), gapAfter: !conTikTok },
+    ...(conTikTok ? [{ key: k.tiktokSpend, fonte: ['tiktok'], label: t('pnl.lineAdsTikTok', null, 'di cui TikTok'), fmt: euro0, inverse: true, sub: true, gapAfter: true }] : []),
 
     { key: k.mer, label: 'MER', fmt: volte, noPct: true, strong: true },
     { key: k.aMer, label: 'aMER', fmt: volte, noPct: true },
@@ -379,7 +382,7 @@ function famigliaDellaScheda(label, sources) {
   if (/ctr|cpm|click|clic|session|cro|impression|frequen|reach|copertura/.test(l)) return 'traffico'
   if (/spend|spesa|cpa|cpo|cac|cpc|costo|adv/.test(l)) return 'pub'
   if ((sources || []).includes('shopify')) return 'vendite'
-  return (sources || []).some(x => x === 'meta' || x === 'google') ? 'pub' : undefined
+  return (sources || []).some(x => x === 'meta' || x === 'google' || x === 'tiktok') ? 'pub' : undefined
 }
 // Monta i figli solo quando la pagina e' gia' disegnata, il browser e' a riposo e il riquadro e'
 // in vista. Serve al globo 3D: three.js e le sue immagini erano la cosa piu' pesante dell'avvio
@@ -1641,7 +1644,7 @@ function MonthlyValue({ value, previous, kind = 'euro0', suffix = '' }) {
 }
 
 // ── WeeklyTab ─────────────────────────────────────────────────
-function WeeklyTab({ weeks, data, metaWeekly, shopifyWeekly, googleWeekly, onUpdate, cfg, S, preset: presetProp, weeklyTF, setWeeklyTF, weeklyCustom, setWeeklyCustom, onRefresh, loading: loadingProp }) {
+function WeeklyTab({ weeks, data, metaWeekly, shopifyWeekly, googleWeekly, tiktokWeekly, onUpdate, cfg, S, preset: presetProp, weeklyTF, setWeeklyTF, weeklyCustom, setWeeklyCustom, onRefresh, loading: loadingProp }) {
   const { t } = useI18n()
   const WHITE = '#f8fafc'
   const RED = '#ef4444'
@@ -1750,6 +1753,12 @@ function WeeklyTab({ weeks, data, metaWeekly, shopifyWeekly, googleWeekly, onUpd
   for (const gg of googleWeekly || []) {
     if (gg?.date) googleMap[gg.date] = gg
   }
+  // Spesa TikTok per settimana: solo dal collegamento (/api/tiktok), nessun valore a mano.
+  const conTikTok = (tiktokWeekly || []).length > 0
+  const tiktokMap = {}
+  for (const tt of tiktokWeekly || []) {
+    if (tt?.date) tiktokMap[tt.date] = tt
+  }
 
   const allWeeks = weeks.map(({ key, label }) => {
     const d = data[key] || WEMPTY
@@ -1769,7 +1778,8 @@ function WeeklyTab({ weeks, data, metaWeekly, shopifyWeekly, googleWeekly, onUpd
 
     const meta = mw.spend > 0 ? asNum(mw.spend) : asNum(d.meta)
     const google = gw.spend > 0 ? asNum(gw.spend) : asNum(d.google)
-    const adv = meta + google
+    const tiktok = asNum(tiktokMap[key]?.spend)
+    const adv = meta + google + tiktok
 
     const ord = sw.ordini > 0 ? asNum(sw.ordini) : asNum(d.ordini)
     const nc = sw.nc > 0 ? asNum(sw.nc) : asNum(d.nc)
@@ -1807,6 +1817,7 @@ function WeeklyTab({ weeks, data, metaWeekly, shopifyWeekly, googleWeekly, onUpd
       resi,
       meta,
       google,
+      tiktok,
       adv,
       ord,
       nc,
@@ -2025,12 +2036,12 @@ function WeeklyTab({ weeks, data, metaWeekly, shopifyWeekly, googleWeekly, onUpd
   const sumW = (arr, key) => arr.reduce((s, w) => s + asNum(w[key]), 0)
   const divW = (a, b) => b > 0 ? a / b : null
 
-  const tf = { fat: sumW(tfWeeks,'fat'), ord: sumW(tfWeeks,'ord'), nc: sumW(tfWeeks,'nc'), rc: sumW(tfWeeks,'rc'), meta: sumW(tfWeeks,'meta'), google: sumW(tfWeeks,'google'), ses: sumW(tfWeeks,'ses'), koongo: sumW(tfWeeks,'koongo') }
-  tf.adv = tf.meta + tf.google; tf.aov = divW(tf.fat, tf.ord); tf.mer = divW(tf.fat, tf.adv); tf.cac = divW(tf.adv, tf.nc)
+  const tf = { fat: sumW(tfWeeks,'fat'), ord: sumW(tfWeeks,'ord'), nc: sumW(tfWeeks,'nc'), rc: sumW(tfWeeks,'rc'), meta: sumW(tfWeeks,'meta'), google: sumW(tfWeeks,'google'), tiktok: sumW(tfWeeks,'tiktok'), ses: sumW(tfWeeks,'ses'), koongo: sumW(tfWeeks,'koongo') }
+  tf.adv = tf.meta + tf.google + tf.tiktok; tf.aov = divW(tf.fat, tf.ord); tf.mer = divW(tf.fat, tf.adv); tf.cac = divW(tf.adv, tf.nc)
   tf.ratio = tf.aov && tf.cac ? (tf.aov * cfg.freq * cfg.life * cfg.margin / 100) / tf.cac : null
 
-  const tfP = { fat: sumW(tfPrevWeeks,'fat'), ord: sumW(tfPrevWeeks,'ord'), nc: sumW(tfPrevWeeks,'nc'), rc: sumW(tfPrevWeeks,'rc'), meta: sumW(tfPrevWeeks,'meta'), google: sumW(tfPrevWeeks,'google'), ses: sumW(tfPrevWeeks,'ses'), koongo: sumW(tfPrevWeeks,'koongo') }
-  tfP.adv = tfP.meta + tfP.google; tfP.aov = divW(tfP.fat, tfP.ord); tfP.mer = divW(tfP.fat, tfP.adv); tfP.cac = divW(tfP.adv, tfP.nc)
+  const tfP = { fat: sumW(tfPrevWeeks,'fat'), ord: sumW(tfPrevWeeks,'ord'), nc: sumW(tfPrevWeeks,'nc'), rc: sumW(tfPrevWeeks,'rc'), meta: sumW(tfPrevWeeks,'meta'), google: sumW(tfPrevWeeks,'google'), tiktok: sumW(tfPrevWeeks,'tiktok'), ses: sumW(tfPrevWeeks,'ses'), koongo: sumW(tfPrevWeeks,'koongo') }
+  tfP.adv = tfP.meta + tfP.google + tfP.tiktok; tfP.aov = divW(tfP.fat, tfP.ord); tfP.mer = divW(tfP.fat, tfP.adv); tfP.cac = divW(tfP.adv, tfP.nc)
   tfP.ratio = tfP.aov && tfP.cac ? (tfP.aov * cfg.freq * cfg.life * cfg.margin / 100) / tfP.cac : null
 
   const Sparkline = ({ dataArr, dataKey, color = '#22c55e', width = 80, height = 30 }) => {
@@ -2066,6 +2077,7 @@ function WeeklyTab({ weeks, data, metaWeekly, shopifyWeekly, googleWeekly, onUpd
     { label:t('dash.ratioLtvCacLabel', null, 'Ratio LTV:CAC'), val:tf.ratio, prev:tfP.ratio, fmt:v=>v!=null?`${fr2(v)}:1`:'—', color:ratioColor2(tf.ratio), key:'ratio', sources:['shopify','meta'] },
     { label:t('dash.metaSpendLabel', null, 'Meta Spend'), val:tf.meta, prev:tfP.meta, fmt:money0, color:'var(--accent)', key:'meta', sources:['meta'] },
     { label:t('dash.googleSpend', null, 'Google Spend'), val:tf.google, prev:tfP.google, fmt:v=>v>0?money0(v):'—', color:'var(--yellow)', key:'google', sources:['google'] },
+    ...(conTikTok ? [{ label:t('dash.tiktokSpend', null, 'TikTok Spend'), val:tf.tiktok, prev:tfP.tiktok, fmt:v=>v>0?money0(v):'—', color:'var(--text3)', key:'tiktok', sources:['tiktok'] }] : []),
   ]
 
   return (
@@ -2173,9 +2185,9 @@ function WeeklyTab({ weeks, data, metaWeekly, shopifyWeekly, googleWeekly, onUpd
               valoriAnnoPrima: (annoPrima && (annoPrima.fat > 0 || annoPrima.adv > 0)) ? annoPrima : null,
             }
           })}
-          righe={righeReport({ t, mostraKoongo: mostraKoongoW, googleAuto: { configured: (googleWeekly || []).length > 0 },
+          righe={righeReport({ t, mostraKoongo: mostraKoongoW, googleAuto: { configured: (googleWeekly || []).length > 0 }, tiktokAuto: { configured: conTikTok },
             chiavi: { fatturato: 'fat', fatturNC: 'fatNC', fatturRC: 'fatRC', ordini: 'ord',
-                      sessioni: 'ses', totalSpend: 'adv', metaSpend: 'meta', googleSpend: 'google' } })} />
+                      sessioni: 'ses', totalSpend: 'adv', metaSpend: 'meta', googleSpend: 'google', tiktokSpend: 'tiktok' } })} />
       </FxChartCard>
 
 
@@ -2344,6 +2356,7 @@ export default function App() {
   const [cfgBase, setCfgBase] = useState(DEF)   // config manuale (editabile/salvata)
   const [ltvAuto, setLtvAuto] = useState(null)  // LTV calcolato dai dati (coorti 24m)
   const [googleAuto, setGoogleAuto] = useState({ configured: false, byMonth: {}, daily: [] }) // spesa Google Ads automatica dal collegamento (/api/google)
+  const [tiktokAuto, setTiktokAuto] = useState({ configured: false, errore: false, byMonth: {}, daily: [] }) // spesa TikTok Ads dal collegamento (/api/tiktok)
   const [showCfg, setShowCfg] = useState(false)
   const [months, setMonths] = useState({})
   const [weeks, setWeeks] = useState({})
@@ -2418,6 +2431,21 @@ export default function App() {
     }).catch(() => {})
   ), [])
   useEffect(() => { caricaGoogle() }, [caricaGoogle])
+
+  // Spesa TikTok Ads (/api/tiktok), gemella di quella Google: entra nella spesa pubblicitaria
+  // totale, quindi in MER, CAC e utile. Chi non ha TikTok collegato riceve `configured: false`
+  // e per lui non cambia niente. Se TikTok e' collegato ma non risponde resta il dato di prima;
+  // se un dato non c'e' mai stato si segna `errore`: «non lo so» non deve passare per «zero spesa».
+  const caricaTikTok = useCallback(() => (
+    fetch('/api/tiktok', { cache: 'no-store' }).then(r => r.json()).then(j => {
+      if (!j?.configured) return
+      if (j.error || !Array.isArray(j.monthly)) { setTiktokAuto(p => (p.configured ? p : { ...p, errore: true })); return }
+      const byMonth = {}
+      for (const m of j.monthly) { if (m?.month) byMonth[m.month] = Number(m.spend) || 0 }
+      setTiktokAuto({ configured: true, errore: false, byMonth, daily: Array.isArray(j.daily) ? j.daily : [] })
+    }).catch(() => {})
+  ), [])
+  useEffect(() => { caricaTikTok() }, [caricaTikTok])
 
   // Margine REALE dai costi prodotto (per l'LTV netto): se i costi sono
   // inseriti (coverage > 0) il margine calcolato vince su default e manuale;
@@ -2539,6 +2567,7 @@ export default function App() {
   const fetchLive = useCallback(async (force = false) => {
     const key = `metrics:${preset}`
     caricaGoogle()   // la spesa Google viaggia con i dati vivi, non solo all'apertura
+    caricaTikTok()   // e cosi' quella TikTok
     __liveKey = key // anti-race: la risposta di un preset vecchio non deve sovrascrivere quello attivo
     const cached = !force ? getCached(key) : null
 
@@ -2590,7 +2619,7 @@ export default function App() {
     finally {
       if (!cached) setLoading(false)
     }
-  }, [preset, caricaGoogle])
+  }, [preset, caricaGoogle, caricaTikTok])
 
   fetchLiveRef.current = fetchLive
   useEffect(() => { fetchLive() }, [fetchLive])
@@ -2751,6 +2780,18 @@ export default function App() {
     return Object.entries(map).map(([date, spend]) => ({ date, spend: Math.round(spend * 100) / 100 }))
   })()
 
+  // TikTok Ads: stessi due tagli della spesa Google (giorni nel periodo, settimane dal lunedi').
+  const tiktokDailyAll = tiktokAuto.daily || []
+  const tkCurrent = filterByRange(tiktokDailyAll, kpiRange, 'date')
+  const tkPrev = filterByRange(tiktokDailyAll, kpiPrevRange, 'date')
+  const tiktokWeekly = (() => {
+    if (!tiktokAuto.configured) return []
+    const mondayOf = (ds) => { const d = new Date(ds + 'T00:00:00Z'); const wd = (d.getUTCDay() + 6) % 7; d.setUTCDate(d.getUTCDate() - wd); return d.toISOString().slice(0, 10) }
+    const map = {}
+    for (const x of tiktokDailyAll) { if (!x?.date) continue; const k = mondayOf(x.date); map[k] = (map[k] || 0) + (Number(x.spend) || 0) }
+    return Object.entries(map).map(([date, spend]) => ({ date, spend: Math.round(spend * 100) / 100 }))
+  })()
+
   const sumField = (rows, field) => rows.reduce((s, r) => s + (Number(r[field]) || 0), 0)
 
   const periodTotals = {
@@ -2762,6 +2803,7 @@ export default function App() {
     resi: sumField(swCurrent, 'resi'),
     metaSpend: sumField(mwCurrent, 'spend'),
     googleSpend: googleAuto.configured ? sumField(gwCurrent, 'spend') : 0,
+    tiktokSpend: tiktokAuto.configured ? sumField(tkCurrent, 'spend') : 0,
     impressions: sumField(mwCurrent, 'impressions'),
     clicks: sumField(mwCurrent, 'linkClicks'),
     koongo: sumField(swCurrent, 'koongoFatturato'),
@@ -2787,6 +2829,7 @@ export default function App() {
     sessions: stessaOraValida?.quote?.sessioni != null && Number(spr.sessions) > 0 ? Math.round(Number(spr.sessions) * stessaOraValida.quote.sessioni) : (io.sessioni ?? 0),
     resi: Number(spr.resi) || 0,
     metaSpend: io.spesaMeta ?? 0, googleSpend: googleAuto.configured ? (io.spesaGoogle ?? 0) : 0,
+    tiktokSpend: tiktokAuto.configured ? (io.spesaTikTok ?? 0) : 0,
     impressions: io.impressioni ?? 0,
     clicks: stessaOraValida?.quote?.clic != null && Number(mpr.clicks) > 0 ? Math.round(Number(mpr.clicks) * stessaOraValida.quote.clic) : (io.clic ?? 0),
     koongo: io.marketplace ?? 0,
@@ -2799,6 +2842,7 @@ export default function App() {
     resi:    Number(spr.resi)     || sumField(swPrev, 'resi'),
     metaSpend:   Number(mpr.spend)       || sumField(mwPrev, 'spend'),
     googleSpend: googleAuto.configured ? sumField(gwPrev, 'spend') : 0,
+    tiktokSpend: tiktokAuto.configured ? sumField(tkPrev, 'spend') : 0,
     impressions: Number(mpr.impressions) || sumField(mwPrev, 'impressions'),
     clicks:      Number(mpr.clicks)      || sumField(mwPrev, 'linkClicks'),
     koongo:      Number(spr.koongoRevenue) || sumField(swPrev, 'koongoFatturato'),
@@ -2852,6 +2896,7 @@ export default function App() {
     koongo: 0,
     metaSpend: 0,
     googleSpend: 0,
+    tiktokSpend: 0,
     impressions: 0,
     reach: 0,
     linkClicks: 0,
@@ -2958,7 +3003,9 @@ export default function App() {
       const googleClicks = asNum(gDet?.clicks)
       const googleConversions = asNum(gDet?.conversions)
       const googleConvValue = asNum(gDet?.convValue)
-      const totalSpend = metaSpend + googleSpend
+      // TikTok Ads: solo dal collegamento (nessun valore a mano); senza collegamento vale zero.
+      const tiktokSpend = tiktokAuto.configured ? asNum(tiktokAuto.byMonth[row.month]) : 0
+      const totalSpend = metaSpend + googleSpend + tiktokSpend
 
       const aov = safeDiv(fatturato, ordini)
       const aovNC = safeDiv(fatturNC, nc)
@@ -3002,6 +3049,7 @@ export default function App() {
         googleClicks,
         googleConversions,
         googleConvValue,
+        tiktokSpend,
         totalSpend,
 
         aov,
@@ -3066,7 +3114,10 @@ export default function App() {
   // Google period-aware (somma giorni nel range del preset); fallback al mensile
   // solo se NON collegato via API (vecchio comportamento manuale).
   const totGoog  = googleAuto.configured ? (periodTotals.googleSpend || 0) : sumMonthly('googleSpend')
-  const totSpend = totMeta + totGoog
+  // TikTok Ads: solo se collegato, altrimenti zero (e per chi non l'ha non cambia niente).
+  const totTik   = tiktokAuto.configured ? (periodTotals.tiktokSpend || 0) : 0
+  const totSpend = totMeta + totGoog + totTik
+  const fontiSpesa = tiktokAuto.configured ? ['meta', 'google', 'tiktok'] : ['meta', 'google']
 
   // ── Utile netto del periodo (Dashboard e KPI Brain) ──
   // Stesso conto della tab Conto economico, ma sul periodo scelto in alto. Su «Oggi» niente
@@ -3074,7 +3125,7 @@ export default function App() {
   // non si puo' ricostruire — contro la giornata intera di ieri sarebbe sempre «in calo».
   const utileNetto = useUtileNetto({
     range: kpiRange, prevRange: kpiPrevRange,
-    spesa: totSpend, spesaPrima: (prevTotals.metaSpend || 0) + (prevTotals.googleSpend || 0),
+    spesa: totSpend, spesaPrima: (prevTotals.metaSpend || 0) + (prevTotals.googleSpend || 0) + (prevTotals.tiktokSpend || 0),
     marketplace: koongoFat, marketplacePrima: prevTotals.koongo || 0,
     confronto: preset !== 'today',
     attivo: tab === 'dashboard' || tab === 'kpiBrain', sveglia: tab,
@@ -3133,18 +3184,19 @@ export default function App() {
   const etPrima = stessaOraValida ? t('sn.yesterdayAt', { h: stessaOraValida.alle }, `ieri alle ${stessaOraValida.alle}`) : t('sn.before', null, 'periodo prima')
   const settimane = (elenco, campo) => (elenco || []).slice(-26).map(w => ({ x: w.date, v: Number(w[campo]) || 0 }))
   const rapportoSettimane = (num, campoN, den, campoD) => { const d = new Map((den || []).map(w => [w.date, Number(w[campoD]) || 0])); return (num || []).slice(-26).map(w => ({ x: w.date, v: d.get(w.date) > 0 ? (Number(w[campoN]) || 0) / d.get(w.date) : null })).filter(p => p.v != null) }
-  const prevSpesa = (prevTotals.metaSpend || 0) + (prevTotals.googleSpend || 0)
+  const prevSpesa = (prevTotals.metaSpend || 0) + (prevTotals.googleSpend || 0) + (prevTotals.tiktokSpend || 0)
   const SN = {
     fatturato: { nota: t('sn.nRevenue', null, 'Vendite di Shopify nel periodo, con i resi già tolti e SENZA il marketplace (che non lo porta la pubblicità e si mostra a parte).'), serie: settimane(shopifyWeeklyAll, 'fatturato'), formatta: f0, prima: { valore: prevTotals.revenue > 0 ? f0(prevTotals.revenue) : null, etichetta: etPrima } },
     ordini: { nota: t('sn.nOrders', null, 'Ordini di Shopify nel periodo, senza quelli del marketplace.'), serie: settimane(shopifyWeeklyAll, 'ordini'), formatta: fn, prima: { valore: prevTotals.orders > 0 ? fn(prevTotals.orders) : null, etichetta: etPrima } },
-    ratio: { conto: [{ nome: t('dash.ltvNet', null, 'LTV netto'), valore: avgLTV ? f2(avgLTV) : '—', fonti: ['shopify'] }, { segno: '÷', nome: 'CAC', valore: avgCAC ? f2(avgCAC) : '—', fonti: ['meta','google'] }], nota: t('sn.nRatio', null, 'Quanto rende nel tempo un cliente nuovo rispetto a quanto costa acquisirlo. Sotto 1 si spende più di quanto il cliente restituisce; da 3 in su è sano.') },
+    ratio: { conto: [{ nome: t('dash.ltvNet', null, 'LTV netto'), valore: avgLTV ? f2(avgLTV) : '—', fonti: ['shopify'] }, { segno: '÷', nome: 'CAC', valore: avgCAC ? f2(avgCAC) : '—', fonti: fontiSpesa }], nota: t('sn.nRatio', null, 'Quanto rende nel tempo un cliente nuovo rispetto a quanto costa acquisirlo. Sotto 1 si spende più di quanto il cliente restituisce; da 3 in su è sano.') },
     aov: { conto: [{ nome: t('dash.revenue', null, 'Fatturato'), valore: f0(totFat), fonti: ['shopify'] }, { segno: '÷', nome: t('dash.orders', null, 'Ordini'), valore: fn(totOrd), fonti: ['shopify'] }], nota: t('sn.nAov', null, 'Quanto vale in media un ordine.'), serie: rapportoSettimane(shopifyWeeklyAll, 'fatturato', shopifyWeeklyAll, 'ordini'), formatta: f2, prima: { valore: prevTotals.orders > 0 && prevTotals.revenue > 0 ? f2(prevTotals.revenue / prevTotals.orders) : null, etichetta: etPrima } },
     nuovi: { nota: t('sn.nNew', null, 'Ordini di chi compra per la prima volta (classificazione di Shopify), senza marketplace.'), serie: settimane(shopifyWeeklyAll, 'nc'), formatta: fn, prima: { valore: prevTotals.nc > 0 ? fn(prevTotals.nc) : null, etichetta: etPrima } },
     ritorno: { nota: t('sn.nReturning', null, 'Ordini di chi aveva già comprato (classificazione di Shopify), senza marketplace.'), serie: settimane(shopifyWeeklyAll, 'rc'), formatta: fn, prima: { valore: prevTotals.rc > 0 ? fn(prevTotals.rc) : null, etichetta: etPrima } },
-    mer: { conto: [{ nome: t('dash.revenue', null, 'Fatturato'), valore: f0(totFat), fonti: ['shopify'] }, { segno: '÷', nome: t('dash.totalSpend', null, 'Spesa totale'), valore: f0(totSpend), fonti: ['meta', 'google'] }], nota: t('sn.nMer', null, 'Quanti euro di fatturato per ogni euro di pubblicità. Conta TUTTO il fatturato del negozio, non solo quello che le piattaforme si attribuiscono; fuori marketplace e campagne Drive to Store.'), serie: rapportoSettimane(shopifyWeeklyAll, 'fatturato', metaWeeklyAll, 'spend'), etichettaSerie: t('sn.trendMerMeta', null, 'Andamento settimanale (fatturato ÷ spesa Meta)'), formatta: (v) => `${fr(v)}×`, prima: { valore: prevSpesa > 0 && prevTotals.revenue > 0 ? `${fr(prevTotals.revenue / prevSpesa)}×` : null, etichetta: etPrima } },
-    cac: { conto: [{ nome: t('dash.totalSpend', null, 'Spesa totale'), valore: f0(totSpend), fonti: ['meta', 'google'] }, { segno: '÷', nome: t('dash.newCustomers', null, 'Nuovi clienti'), valore: fn(totNC), fonti: ['shopify'] }], nota: t('sn.nCac', null, 'Quanto costa in pubblicità acquisire un cliente nuovo. Più basso è meglio.'), formatta: f2, prima: { valore: prevTotals.nc > 0 && prevSpesa > 0 ? f2(prevSpesa / prevTotals.nc) : null, etichetta: etPrima } },
+    mer: { conto: [{ nome: t('dash.revenue', null, 'Fatturato'), valore: f0(totFat), fonti: ['shopify'] }, { segno: '÷', nome: t('dash.totalSpend', null, 'Spesa totale'), valore: f0(totSpend), fonti: fontiSpesa }], nota: t('sn.nMer', null, 'Quanti euro di fatturato per ogni euro di pubblicità. Conta TUTTO il fatturato del negozio, non solo quello che le piattaforme si attribuiscono; fuori marketplace e campagne Drive to Store.'), serie: rapportoSettimane(shopifyWeeklyAll, 'fatturato', metaWeeklyAll, 'spend'), etichettaSerie: t('sn.trendMerMeta', null, 'Andamento settimanale (fatturato ÷ spesa Meta)'), formatta: (v) => `${fr(v)}×`, prima: { valore: prevSpesa > 0 && prevTotals.revenue > 0 ? `${fr(prevTotals.revenue / prevSpesa)}×` : null, etichetta: etPrima } },
+    cac: { conto: [{ nome: t('dash.totalSpend', null, 'Spesa totale'), valore: f0(totSpend), fonti: fontiSpesa }, { segno: '÷', nome: t('dash.newCustomers', null, 'Nuovi clienti'), valore: fn(totNC), fonti: ['shopify'] }], nota: t('sn.nCac', null, 'Quanto costa in pubblicità acquisire un cliente nuovo. Più basso è meglio.'), formatta: f2, prima: { valore: prevTotals.nc > 0 && prevSpesa > 0 ? f2(prevSpesa / prevTotals.nc) : null, etichetta: etPrima } },
     meta: { nota: t('sn.nMeta', null, 'Spesa delle campagne Meta nel periodo, senza le campagne Drive to Store (negozi fisici).'), serie: settimane(metaWeeklyAll, 'spend'), formatta: f0, prima: { valore: prevTotals.metaSpend > 0 ? f0(prevTotals.metaSpend) : null, etichetta: etPrima } },
     google: { nota: t('sn.nGoogle', null, 'Spesa delle campagne Google Ads nel periodo.'), formatta: f0, prima: { valore: prevTotals.googleSpend > 0 ? f0(prevTotals.googleSpend) : null, etichetta: etPrima } },
+    tiktok: { nota: t('sn.nTikTok', null, 'Spesa delle campagne TikTok Ads nel periodo.'), formatta: f0, prima: { valore: prevTotals.tiktokSpend > 0 ? f0(prevTotals.tiktokSpend) : null, etichetta: etPrima } },
     utile: (() => {
       const c = utileNetto.conto
       if (!c || c.utile == null) return null
@@ -3168,7 +3220,7 @@ export default function App() {
         prima: { valore: utileNetto.prima != null ? e(utileNetto.prima) : null, etichetta: etPrima },
       }
     })(),
-    spesa: { conto: [{ nome: t('dash.metaSpend', null, 'Spesa Meta'), valore: f0(totMeta), fonti: ['meta'] }, { segno: '+', nome: t('dash.googleSpendFull', null, 'Spesa Google'), valore: f0(totGoog), fonti: ['google'] }], nota: t('sn.nSpend', null, 'Tutta la pubblicità online del periodo.'), formatta: f0, prima: { valore: prevSpesa > 0 ? f0(prevSpesa) : null, etichetta: etPrima } },
+    spesa: { conto: [{ nome: t('dash.metaSpend', null, 'Spesa Meta'), valore: f0(totMeta), fonti: ['meta'] }, { segno: '+', nome: t('dash.googleSpendFull', null, 'Spesa Google'), valore: f0(totGoog), fonti: ['google'] }, ...(tiktokAuto.configured ? [{ segno: '+', nome: t('dash.tiktokSpendFull', null, 'Spesa TikTok'), valore: f0(totTik), fonti: ['tiktok'] }] : [])], nota: t('sn.nSpend', null, 'Tutta la pubblicità online del periodo.'), formatta: f0, prima: { valore: prevSpesa > 0 ? f0(prevSpesa) : null, etichetta: etPrima } },
   }
 
   // ── Utile netto: una scheda sola, in Dashboard e in KPI Brain ──
@@ -3197,14 +3249,14 @@ export default function App() {
               sparkData={swCurrent.map(w=> w.ordini > 0 ? w.fatturato/w.ordini : 0)}
               current={avgAOV} previous={prevTotals.orders > 0 ? prevTotals.revenue/prevTotals.orders : null} />
         <Stat spiega={SN.mer} label={t('dash.merBlended', null, 'MER blended')} value={avgMER ? `${fr(avgMER)}x` : '—'} sources={['shopify','meta','google']} sub="Revenue / Ad Spend"
-              current={avgMER} previous={(prevTotals.metaSpend + prevTotals.googleSpend) > 0 ? prevTotals.revenue / (prevTotals.metaSpend + prevTotals.googleSpend) : null} />
+              current={avgMER} previous={(prevTotals.metaSpend + prevTotals.googleSpend + (prevTotals.tiktokSpend || 0)) > 0 ? prevTotals.revenue / (prevTotals.metaSpend + prevTotals.googleSpend + (prevTotals.tiktokSpend || 0)) : null} />
         <Stat spiega={SN.cac} label="CAC" value={avgCAC ? f2(avgCAC) : '—'} sources={['shopify','meta','google']} sub={`${fn(totNC)} NC`}
-              current={avgCAC} previous={prevTotals.nc > 0 && (prevTotals.metaSpend + prevTotals.googleSpend) > 0 ? (prevTotals.metaSpend + prevTotals.googleSpend) / prevTotals.nc : null} inverse />
+              current={avgCAC} previous={prevTotals.nc > 0 && (prevTotals.metaSpend + prevTotals.googleSpend + (prevTotals.tiktokSpend || 0)) > 0 ? (prevTotals.metaSpend + prevTotals.googleSpend + (prevTotals.tiktokSpend || 0)) / prevTotals.nc : null} inverse />
       </div>
       <div className="stagger-zoom m-grid2" style={{display:'grid',gridTemplateColumns:'repeat(4, minmax(0, 1fr))',gap:14,marginBottom:14}}>
         <Stat label={t('dash.ltvGross', null, 'LTV lordo')} value={avgLTVGross ? f2(avgLTVGross) : '—'} sources={['shopify']} sub={ltvFromData ? t('dash.ltvSubData', { orders: lifeOrders, months: ltvAuto.months }, `${lifeOrders} ord./cliente · dati ${ltvAuto.months}m`) : `${cfg.freq}× · ${cfg.life}a`} />
         <Stat label={t('dash.ltvNet', null, 'LTV netto')} value={avgLTV ? f2(avgLTV) : '—'} sources={['shopify']} sub={ltvFromData ? t('dash.ltvNetSubData', { orders: lifeOrders, margin: cfg.margin, months: ltvAuto.months }, `${lifeOrders} ord. · ${cfg.margin}% margine · dati ${ltvAuto.months}m`) : `${cfg.freq}× · ${cfg.life}a · ${cfg.margin}%`} />
-        <Stat spiega={SN.spesa} label={t('dash.totalSpend', null, 'Spesa totale')} value={totSpend>0?f0(totSpend):'—'} sources={['meta','google']} sub="Meta + Google" />
+        <Stat spiega={SN.spesa} label={t('dash.totalSpend', null, 'Spesa totale')} value={totSpend>0?f0(totSpend):'—'} sources={fontiSpesa} sub={tiktokAuto.configured ? 'Meta + Google + TikTok' : 'Meta + Google'} />
         <Stat spiega={SN.ratio} label={t('dash.ratioLtvCacLabel', null, 'Ratio LTV:CAC')} value={avgRatio != null ? `${fr(avgRatio)}:1` : '—'} sources={['shopify','meta','google']}
               sub={t('dash.ratioStatus.' + ratioStatus(avgRatio), null, ratioLabel(avgRatio))} />
       </div>
@@ -3276,8 +3328,8 @@ export default function App() {
             <div className="dash-live-left lv-colonna">
               <SintesiDashboard t={t}
             stessaOra={stessaOraValida} periodo={rangeLabel(globalPresetToTf(preset), t, intlLocale)}
-            fatturato={totFat} spesa={totSpend} mer={avgMER} ordini={totOrd}
-            prima={{ fatturato: prevTotals.revenue, spesa: (prevTotals.metaSpend || 0) + (prevTotals.googleSpend || 0) }} />
+            fatturato={totFat} spesa={totSpend} mer={avgMER} ordini={totOrd} conTikTok={tiktokAuto.configured}
+            prima={{ fatturato: prevTotals.revenue, spesa: (prevTotals.metaSpend || 0) + (prevTotals.googleSpend || 0) + (prevTotals.tiktokSpend || 0) }} />
               <MossePilota />
               <LiveStatsCards solo="visitatori" />
               <div className="lv-griglia">
@@ -3293,12 +3345,26 @@ export default function App() {
                 <Stat spiega={SN.ritorno} label={t('dash.returningCustomers', null, 'Clienti di ritorno')} value={totRC>0?fn(totRC):'—'} sources={['shopify']}
               sparkData={swCurrent.map(w=>w.rc)} sparkColor="var(--purple)"
               current={totRC} previous={prevTotals.rc} />
-                <Stat spiega={SN.meta} label={t('dash.metaSpend', null, 'Spesa Meta')} value={totMeta>0?f0(totMeta):'—'} sources={['meta']}
-              sparkData={mwCurrent.map(w=>w.spend)} sparkColor="var(--accent)"
-              current={totMeta} previous={prevTotals.metaSpend} />
-                <Stat spiega={SN.google} label={t('dash.googleSpendFull', null, 'Spesa Google')} value={totGoog>0?f0(totGoog):'—'} sources={['google']}
-              sparkData={gwCurrent.map(x=>x.spend)} sparkColor="var(--yellow)"
-              current={totGoog} previous={prevTotals.googleSpend} />
+                {(() => {
+                  // Con TikTok collegato le tre spese stanno su una riga sola (niente riquadro
+                  // spaiato in fondo alla griglia); senza, restano i due riquadri di sempre.
+                  const conTikTok = tiktokAuto.configured || tiktokAuto.errore
+                  const spese = [
+                    <Stat key="meta" spiega={SN.meta} label={t('dash.metaSpend', null, 'Spesa Meta')} value={totMeta>0?f0(totMeta):'—'} sources={['meta']}
+                      sparkData={mwCurrent.map(w=>w.spend)} sparkColor="var(--accent)"
+                      current={totMeta} previous={prevTotals.metaSpend} />,
+                    <Stat key="google" spiega={SN.google} label={t('dash.googleSpendFull', null, 'Spesa Google')} value={totGoog>0?f0(totGoog):'—'} sources={['google']}
+                      sparkData={gwCurrent.map(x=>x.spend)} sparkColor="var(--yellow)"
+                      current={totGoog} previous={prevTotals.googleSpend} />,
+                    ...(conTikTok ? [
+                      <Stat key="tiktok" spiega={SN.tiktok} label={t('dash.tiktokSpendFull', null, 'Spesa TikTok')} value={totTik>0?f0(totTik):'—'} sources={['tiktok']}
+                        sub={tiktokAuto.configured ? undefined : t('dash.tiktokUnavailable', null, 'TikTok non risponde: spesa non inclusa nei totali')}
+                        sparkData={tkCurrent.map(x=>x.spend)} sparkColor="var(--text3)"
+                        current={tiktokAuto.configured ? totTik : null} previous={tiktokAuto.configured ? prevTotals.tiktokSpend : null} />,
+                    ] : []),
+                  ]
+                  return conTikTok ? <div className="lv-spese">{spese}</div> : spese
+                })()}
               </div>
               <ComportamentoClienti since={kpiRange?.since} until={kpiRange?.until} t={t} />
               <LiveStatsCards solo="sedi" since={kpiRange?.since} until={kpiRange?.until} />
@@ -3319,6 +3385,7 @@ export default function App() {
     shopifyWeeklyAll={shopifyWeeklyAll}
     metaWeeklyAll={metaWeeklyAll}
     googleDailyAll={googleDailyAll}
+    tiktokDailyAll={tiktokDailyAll}
     onRefresh={() => fetchLive(true)}
     loading={loading}
     preset={preset}
@@ -3438,7 +3505,7 @@ export default function App() {
           // serie mensile: nella colonna del mese in corso ADV, Nuovi Clienti e CAC non tornavano fra
           // loro (21 set 2026: CAC 59,11 € in tabella, 59,12 € rifatto da ADV ÷ Nuovi della stessa
           // colonna). Stesse formule della mappa dei mesi qui sopra.
-          o.totalSpend = o.metaSpend + (Number(o.googleSpend) || 0)
+          o.totalSpend = o.metaSpend + (Number(o.googleSpend) || 0) + (Number(o.tiktokSpend) || 0)
           o.aov = safeDiv(o.fatturato, o.ordini); o.aovNC = safeDiv(o.fatturNC, o.nc); o.aovRC = safeDiv(o.fatturRC, o.rc)
           o.cac = safeDiv(o.totalSpend, o.nc); o.cpo = safeDiv(o.totalSpend, o.ordini)
           o.mer = safeDiv(o.fatturato, o.totalSpend); o.aMer = safeDiv(o.fatturNC, o.totalSpend)
@@ -3453,7 +3520,7 @@ export default function App() {
         const ensureMonthRow = (label) => {
           const existing = data.find(m => m.month === label)
           if (existing) return existing
-          return { month: label, fatturato:0, fatturNC:0, fatturRC:0, resi:0, resiNC:0, resiRC:0, ordini:0, nc:0, rc:0, sessioni:0, metaSpend:0, googleSpend:0, totalSpend:0 }
+          return { month: label, fatturato:0, fatturNC:0, fatturRC:0, resi:0, resiNC:0, resiRC:0, ordini:0, nc:0, rc:0, sessioni:0, metaSpend:0, googleSpend:0, tiktokSpend:0, totalSpend:0 }
         }
 
         // KPI cards summary: solo mese selezionato (delta vs precedente)
@@ -3493,6 +3560,7 @@ export default function App() {
           rc: sumField(tfMonths, 'rc'),
           meta: sumField(tfMonths, 'metaSpend'),
           goog: sumField(tfMonths, 'googleSpend'),
+          tik: sumField(tfMonths, 'tiktokSpend'),
           spend: sumField(tfMonths, 'totalSpend'),
           ses: sumField(tfMonths, 'sessioni'),
           koongo: sumField(tfMonths, 'koongo'),
@@ -3509,6 +3577,7 @@ export default function App() {
           rc: sumField(tfPrevMonths, 'rc'),
           meta: sumField(tfPrevMonths, 'metaSpend'),
           goog: sumField(tfPrevMonths, 'googleSpend'),
+          tik: sumField(tfPrevMonths, 'tiktokSpend'),
           spend: sumField(tfPrevMonths, 'totalSpend'),
           ses: sumField(tfPrevMonths, 'sessioni'),
           koongo: sumField(tfPrevMonths, 'koongo'),
@@ -3576,6 +3645,7 @@ export default function App() {
           { label: t('dash.ratioLtvCacLabel', null, 'Ratio LTV:CAC'), val: tf.ratio, prev: tfP.ratio, fmt: v => v != null ? `${fr(v)}:1` : '—', color: ratioColor(tf.ratio), key: 'ratio', sources: ['shopify','meta'] },
           { label: t('dash.metaSpendLabel', null, 'Meta Spend'), val: tf.meta, prev: tfP.meta, fmt: f0, color: 'var(--accent)', key: 'metaSpend', sources: ['meta'] },
           { label: t('dash.googleSpend', null, 'Google Spend'), val: tf.goog, prev: tfP.goog, fmt: v => v > 0 ? f0(v) : '—', color: 'var(--yellow)', key: 'googleSpend', sources: ['google'] },
+          ...(tiktokAuto.configured ? [{ label: t('dash.tiktokSpend', null, 'TikTok Spend'), val: tf.tik, prev: tfP.tik, fmt: v => v > 0 ? f0(v) : '—', color: 'var(--text3)', key: 'tiktokSpend', sources: ['tiktok'] }] : []),
         ]
 
         return (
@@ -3635,7 +3705,7 @@ export default function App() {
                   valoriAnnoPrima: annoPrima,
                 }
               })}
-              righe={righeReport({ t, mostraKoongo, googleAuto })} />
+              righe={righeReport({ t, mostraKoongo, googleAuto, tiktokAuto })} />
           </FxChartCard>
 
           {/* Charts — futuristic */}
@@ -3760,6 +3830,7 @@ export default function App() {
           metaWeekly={live?.metaWeekly || []}
           shopifyWeekly={live?.shopifyWeekly || []}
           googleWeekly={googleWeekly}
+          tiktokWeekly={tiktokWeekly}
           onUpdate={updateWeek}
           cfg={cfg}
           S={S}
@@ -3862,7 +3933,8 @@ export default function App() {
                           : useLiveMetaPrev    ? Number(mpr.spend) || 0
                           : sum('metaSpend')
           const googleSpend = sum('googleSpend')
-          const totalSpend = metaSpend + googleSpend
+          const tiktokSpend = sum('tiktokSpend')
+          const totalSpend = metaSpend + googleSpend + tiktokSpend
           const koongo    = useLiveCurrent ? Number(sr.koongoRevenue) || 0
                           : useLivePrev    ? Number(spr.koongoRevenue) || 0
                           : sum('koongo')
@@ -3878,7 +3950,7 @@ export default function App() {
           const cro = sessioni > 0 && ordini > 0 ? ordini/sessioni*100 : null
           const ltv = aov != null ? aov * cfg.freq * cfg.life * cfg.margin / 100 : null
           const ratio = ltv && cac ? ltv/cac : null
-          return { key, label: quarterLabel(key), fatturato, koongo, fatturNC, fatturRC, resi, resiNC, resiRC, ordini, nc, rc, sessioni, metaSpend, googleSpend, totalSpend, aov, aovNC, aovRC, mer, aMer, cac, cpo, retention, cro, ltv, ratio }
+          return { key, label: quarterLabel(key), fatturato, koongo, fatturNC, fatturRC, resi, resiNC, resiRC, ordini, nc, rc, sessioni, metaSpend, googleSpend, tiktokSpend, totalSpend, aov, aovNC, aovRC, mer, aMer, cac, cpo, retention, cro, ltv, ratio }
         }
 
         // Il trimestre scelto e i quattro precedenti: con due colonne si vedeva
@@ -4002,6 +4074,7 @@ export default function App() {
           { label:t('dash.ratioLtvCacLabel', null, 'Ratio LTV:CAC'), val:cur.ratio, prev:prev.ratio, fmt:v=>v!=null?`${fr(v)}:1`:'—', color:ratioColor(cur.ratio), key:'ratio', sources:['shopify','meta'] },
           { label:t('dash.metaSpendLabel', null, 'Meta Spend'), val:cur.metaSpend, prev:prev.metaSpend, fmt:f0, color:'var(--accent)', key:'metaSpend', sources:['meta'] },
           { label:t('dash.googleSpend', null, 'Google Spend'), val:cur.googleSpend, prev:prev.googleSpend, fmt:v=>v>0?f0(v):'—', color:'var(--yellow)', key:'googleSpend', sources:['google'] },
+          ...(tiktokAuto.configured ? [{ label:t('dash.tiktokSpend', null, 'TikTok Spend'), val:cur.tiktokSpend, prev:prev.tiktokSpend, fmt:v=>v>0?f0(v):'—', color:'var(--text3)', key:'tiktokSpend', sources:['tiktok'] }] : []),
         ]
 
         return (
@@ -4066,7 +4139,7 @@ export default function App() {
                     valoriAnnoPrima: (annoPrima && (annoPrima.fatturato > 0 || annoPrima.totalSpend > 0)) ? annoPrima : null,
                   }
                 })}
-                righe={righeReport({ t, mostraKoongo: mostraKoongoQ, googleAuto })} />
+                righe={righeReport({ t, mostraKoongo: mostraKoongoQ, googleAuto, tiktokAuto })} />
             </FxChartCard>
 
 
@@ -4274,7 +4347,8 @@ export default function App() {
                           : useLiveMetaPrev    ? Number(mpr.spend) || 0
                           : sum('metaSpend')
           const googleSpend = sum('googleSpend')
-          const totalSpend = metaSpend + googleSpend
+          const tiktokSpend = sum('tiktokSpend')
+          const totalSpend = metaSpend + googleSpend + tiktokSpend
 
           const aov = ordini > 0 ? fatturato/ordini : null
           const aovNC = nc > 0 ? fatturNC/nc : null
@@ -4287,7 +4361,7 @@ export default function App() {
           const cro = sessioni > 0 && ordini > 0 ? ordini/sessioni*100 : null
           const ltv = aov != null ? aov * cfg.freq * cfg.life * cfg.margin / 100 : null
           const ratio = ltv && cac ? ltv/cac : null
-          return { key, label: yearLabel(key), fatturato, koongo: sum('koongo'), fatturNC, fatturRC, resi, resiNC, resiRC, ordini, nc, rc, sessioni, metaSpend, googleSpend, totalSpend, aov, aovNC, aovRC, mer, aMer, cac, cpo, retention, cro, ltv, ratio }
+          return { key, label: yearLabel(key), fatturato, koongo: sum('koongo'), fatturNC, fatturRC, resi, resiNC, resiRC, ordini, nc, rc, sessioni, metaSpend, googleSpend, tiktokSpend, totalSpend, aov, aovNC, aovRC, mer, aMer, cac, cpo, retention, cro, ltv, ratio }
         }
 
         const tableYears = [aggregateYear(y0), aggregateYear(y1)]
@@ -4404,6 +4478,7 @@ export default function App() {
           { label:t('dash.ratioLtvCacLabel', null, 'Ratio LTV:CAC'), val:cur.ratio, prev:prev.ratio, fmt:v=>v!=null?`${fr(v)}:1`:'—', color:ratioColor(cur.ratio), key:'ratio', sources:['shopify','meta'] },
           { label:t('dash.metaSpendLabel', null, 'Meta Spend'), val:cur.metaSpend, prev:prev.metaSpend, fmt:f0, color:'var(--accent)', key:'metaSpend', sources:['meta'] },
           { label:t('dash.googleSpend', null, 'Google Spend'), val:cur.googleSpend, prev:prev.googleSpend, fmt:v=>v>0?f0(v):'—', color:'var(--yellow)', key:'googleSpend', sources:['google'] },
+          ...(tiktokAuto.configured ? [{ label:t('dash.tiktokSpend', null, 'TikTok Spend'), val:cur.tiktokSpend, prev:prev.tiktokSpend, fmt:v=>v>0?f0(v):'—', color:'var(--text3)', key:'tiktokSpend', sources:['tiktok'] }] : []),
         ]
 
         return (
@@ -4460,7 +4535,7 @@ export default function App() {
                   // l'anno prima, e ripeterla sarebbe lo stesso numero due volte.
                   valoriAnnoPrima: null,
                 }))}
-                righe={righeReport({ t, mostraKoongo: mostraKoongoY, googleAuto })} />
+                righe={righeReport({ t, mostraKoongo: mostraKoongoY, googleAuto, tiktokAuto })} />
             </FxChartCard>
 
             {yearChartData.length > 0 && (

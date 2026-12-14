@@ -74,15 +74,17 @@ export default function LtvCohortsTab() {
     const prendi = (u) => fetch(u, { signal: AbortSignal.timeout(45000) })
       .then(r => r.ok ? r.json() : null).catch(() => null)
 
-    Promise.all([prendi(`/api/meta-kpi?${q}`), prendi(`/api/google-kpi?${q}`)])
-      .then(([mk, gk]) => {
+    // TikTok Ads: /api/tiktok da' la spesa di tutta la finestra; senza collegamento vale zero.
+    Promise.all([prendi(`/api/meta-kpi?${q}`), prendi(`/api/google-kpi?${q}`), prendi(`/api/tiktok?since=${since}`)])
+      .then(([mk, gk, tk]) => {
         if (cancelled) return
         // Nessuna delle due ha risposto: e' un guasto, non "spesa zero". La
         // differenza conta, perche' zero fa sparire il CAC senza spiegazioni.
         if (!mk && !gk) return setAds({ status: 'fail' })
         const metaSpend = Number(mk?.totals?.spend || 0)
         const googleSpend = Number(gk?.totals?.spend || 0)
-        setAds({ status: 'ok', adSpend: metaSpend + googleSpend, metaSpend, googleSpend })
+        const tiktokSpend = tk?.configured ? Number(tk.totalSpend || 0) : 0
+        setAds({ status: 'ok', adSpend: metaSpend + googleSpend + tiktokSpend, metaSpend, googleSpend, tiktokSpend })
       })
     return () => { cancelled = true }
   }, [months])

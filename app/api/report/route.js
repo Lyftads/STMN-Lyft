@@ -7,7 +7,7 @@ export const maxDuration = 180
 
 import { NextResponse } from 'next/server'
 import { aiLangSystemMessage } from '../../../lib/i18n/aiLang'
-import { withTenantContext, getMeta, getTenantInfo, intestazioniInterne } from '../../../lib/tenant/credentials'
+import { withTenantContext, getMeta, getTikTok, getTenantInfo, intestazioniInterne } from '../../../lib/tenant/credentials'
 
 // Nome azienda del workspace corrente (mai hardcodare il brand: ogni tenant
 // deve vedere il SUO nome su PDF e analisi AI).
@@ -795,13 +795,18 @@ async function reportDelMenu({ tipo, tab, label, range, searchParams, origin, co
   const paesiPromessa = shopifyPeriod(origin, dalPreset.since, dalPreset.until, cookie)
   const giorniPromessa = (tipo === 'weekly' || tipo === 'monthly') ? shopifyDaily(origin, dalPreset.since, dalPreset.until, cookie) : Promise.resolve([])
 
-  const [metrics, google, cfg] = await Promise.all([
+  // TikTok Ads: si chiede solo se il cliente l'ha collegato (per gli altri nessuna chiamata in piu').
+  const ttCred = getTikTok()
+  const haTikTok = !!(ttCred?.accessToken && ttCred?.advertiserId)
+  const [metrics, google, cfg, tiktok] = await Promise.all([
     jget(`/api/metrics?preset=${encodeURIComponent(presetMetrics)}&force=1&fresco=1&parti=serie`, 120000),
     jget('/api/google', 40000),
     cfgLtv(searchParams, jget),
+    haTikTok ? jget('/api/tiktok', 40000) : Promise.resolve(null),
   ])
-  const M = metrics.j || {}, G = google.j || {}
+  const M = metrics.j || {}, G = google.j || {}, T = tiktok?.j || {}
   const googleCollegato = !!(G.configured && Array.isArray(G.monthly))
+  const tiktokCollegato = haTikTok && !!(tiktok?.ok && T.configured && !T.error && Array.isArray(T.monthly))
 
   // Un numero vecchio o mancante NON si stampa come se fosse di oggi: meglio un
   // PDF che non esce, con il motivo, e che si riprova fra un minuto.
@@ -811,6 +816,8 @@ async function reportDelMenu({ tipo, tab, label, range, searchParams, origin, co
   if (M.metaIncompleto) fonti.push('Meta')
   if (!google.ok || G.error) fonti.push('Google Ads')
   else if (googleCollegato && tipo === 'weekly' && !(Array.isArray(G.daily) && G.daily.length)) fonti.push('Google Ads')
+  // Collegato ma senza risposta: senza la sua spesa MER e CAC uscirebbero migliori del vero.
+  if (haTikTok && !tiktokCollegato) fonti.push('TikTok Ads')
   if (fonti.length) {
     console.log('[report menu] dati non freschi:', fonti.join(', '), metrics.stato, google.stato)
     return NextResponse.json({ error: 'dati_non_freschi', fonti, motivo: `Mancano dati aggiornati da ${fonti.join(' e ')}: il report non e' stato creato per non stampare numeri vecchi. Riprova fra un minuto.` }, { status: 503 })
@@ -818,14 +825,16 @@ async function reportDelMenu({ tipo, tab, label, range, searchParams, origin, co
 
   const googleMensile = {}
   if (googleCollegato) for (const r of G.monthly) if (r?.month) googleMensile[r.month] = num(r.spend)
-  const srcMesi = { shopifyMonthly: M.shopifyMonthly, metaMonthly: M.metaMonthly, metaWeekly: M.metaWeekly, googleMensile }
+  const tiktokMensile = {}
+  if (tiktokCollegato) for (const r of T.monthly) if (r?.month) tiktokMensile[r.month] = num(r.spend)
+  const srcMesi = { shopifyMonthly: M.shopifyMonthly, metaMonthly: M.metaMonthly, metaWeekly: M.metaWeekly, googleMensile, tiktokMensile }
   const mese = (m) => baseMese(m, srcMesi)
   const sr = M.shopifyRange, spr = M.shopifyPrevRange, mr = M.metaRange, mpr = M.metaPrevRange
 
   let bCur, bPrev, periodo
   if (tipo === 'weekly') {
     const chiavi = settimaneDi(range.since, range.until), prima = settimanePrima(chiavi)
-    const src = { shopifyWeekly: M.shopifyWeekly, metaWeekly: M.metaWeekly, googleSett: googleCollegato ? googlePerSettimana(G.daily) : {} }
+    const src = { shopifyWeekly: M.shopifyWeekly, metaWeekly: M.metaWeekly, googleSett: googleCollegato ? googlePerSettimana(G.daily) : {}, tiktokSett: tiktokCollegato ? googlePerSettimana(T.daily) : {} }
     bCur = somma(chiavi.map(k => baseSettimana(k, src)))
     bPrev = somma(prima.map(k => baseSettimana(k, src)))
     periodo = { since: chiavi[0], until: range.until, prevSince: prima[0], prevUntil: piuGiorniIso(prima[prima.length - 1], 6) }
@@ -968,6 +977,9 @@ export async function GET(req) {
     const J = (path, ms = 28000, fresco = true) => fetch(`${origin}${path}`, { cache: 'no-store', headers: fresco ? { cookie, ...intestazioniInterne(), 'x-lyft-fresco': '1' } : { cookie, ...intestazioniInterne() }, signal: AbortSignal.timeout(ms) }).then(r => r.json()).catch(() => null)
     const customQ = `preset=custom&since=${since}&until=${until}`
     const days = Math.max(1, Math.round((new Date(until) - new Date(since)) / 86400000) + 1)
+    // TikTok Ads: solo se collegato. Parte insieme alle altre richieste.
+    const ttCred = getTikTok()
+    const tiktokKpiP = (ttCred?.accessToken && ttCred?.advertiserId) ? J(`/api/tiktok-kpi?${customQ}`) : Promise.resolve(null)
     const [metricsR, invR, ppR, klavR, metaKpiR, googleKpiR, metaDetR, googleDetR, lhMetaR, lhGoogleR, countriesR, klavBdR, metaCreatR, prodImgsR, croR] = await Promise.all([
       presetParam ? J(`/api/metrics?preset=${encodeURIComponent(presetParam)}`) : null,
       J('/api/inventory', 16000, false),
@@ -999,7 +1011,10 @@ export async function GET(req) {
     const mt = metaKpiR?.totals || {}, mtp = metaKpiR?.prevTotals || {}
     const gt = googleKpiR?.totals || {}, gtp = googleKpiR?.prevTotals || {}
     const fat = num(sr.revenue), fatP = num(spr.revenue), ord = num(sr.orders), ordP = num(spr.orders)
-    const adsSpend = num(mt.spend) + num(gt.spend), adsSpendP = num(mtp.spend) + num(gtp.spend)
+    const tiktokKpiR = await tiktokKpiP
+    const conTikTok = !!(tiktokKpiR?.configured && !tiktokKpiR.error)
+    const kt = conTikTok ? (tiktokKpiR.totals || {}) : {}, ktp = conTikTok ? (tiktokKpiR.prevTotals || {}) : {}
+    const adsSpend = num(mt.spend) + num(gt.spend) + num(kt.spend), adsSpendP = num(mtp.spend) + num(gtp.spend) + num(ktp.spend)
     const aov = ord > 0 ? fat / ord : 0, aovP = ordP > 0 ? fatP / ordP : 0
     const mer = adsSpend > 0 ? fat / adsSpend : 0, merP = adsSpendP > 0 ? fatP / adsSpendP : 0
     const kbDaily = (metricsR?.shopifyWeekly || []).filter(w => w.date >= since && w.date <= until).map(w => ({ date: w.date, revenue: num(w.fatturato) }))
@@ -1017,6 +1032,10 @@ export async function GET(req) {
         { label: 'Spesa Google', value: money(num(gt.spend)), prevValue: money(num(gtp.spend)), cur: num(gt.spend), prev: num(gtp.spend) },
         { label: 'ROAS Google', value: `${dec(num(gt.roas), 2)}x`, prevValue: `${dec(num(gtp.roas), 2)}x`, cur: num(gt.roas), prev: num(gtp.roas) },
         { label: 'Conversioni Google', value: intf(num(gt.conversions)), prevValue: intf(num(gtp.conversions)), cur: num(gt.conversions), prev: num(gtp.conversions) },
+        ...(conTikTok ? [
+          { label: 'Spesa TikTok', value: money(num(kt.spend)), prevValue: money(num(ktp.spend)), cur: num(kt.spend), prev: num(ktp.spend) },
+          { label: 'ROAS TikTok', value: `${dec(num(kt.roas), 2)}x`, prevValue: `${dec(num(ktp.roas), 2)}x`, cur: num(kt.roas), prev: num(ktp.roas) },
+        ] : []),
         { label: 'Sessioni', value: intf(num(sr.sessions)), prevValue: intf(num(spr.sessions)), cur: num(sr.sessions), prev: num(spr.sessions) },
       ],
     } : null

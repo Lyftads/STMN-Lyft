@@ -26,7 +26,7 @@ const perc = (ora, prima) => (ora != null && prima > 0 ? ((ora - prima) / prima)
 // gradino, cosi' la striscia resta una. Le cifre sono a larghezza fissa: basta contare i caratteri.
 const troppoLungo = (valori) => valori.some(v => String(v ?? '').length >= 9)
 
-export default function SintesiDashboard({ periodo, stessaOra = null, fatturato, spesa, mer, ordini, prima = {}, t }) {
+export default function SintesiDashboard({ periodo, stessaOra = null, fatturato, spesa, mer, ordini, prima = {}, conTikTok = false, t }) {
   const conIeri = !!stessaOra?.ieriAllaStessaOra
   const base = conIeri ? stessaOra.ieriAllaStessaOra : prima
   const merPrima = conIeri ? base.mer : (prima.fatturato > 0 && prima.spesa > 0 ? prima.fatturato / prima.spesa : null)
@@ -61,7 +61,7 @@ export default function SintesiDashboard({ periodo, stessaOra = null, fatturato,
           base.fatturato != null ? soldi(base.fatturato) : null,
           ordini > 0 ? (ordini === 1 ? t('dash.sumOrdersOne', null, '1 ordine') : t('dash.sumOrders', { n: ordini }, `${ordini} ordini`)) : null)}
         {numero(t('dash.sumAdSpend', null, 'Spesa ADV'), vSpesa, perc(spesa, base.spesa), true,
-          base.spesa != null ? soldi(base.spesa) : null, t('dash.sumMetaGoogle', null, 'Meta + Google'))}
+          base.spesa != null ? soldi(base.spesa) : null, conTikTok ? 'Meta + Google + TikTok' : t('dash.sumMetaGoogle', null, 'Meta + Google'))}
         {numero('MER', vMer, perc(mer, merPrima), false, merPrima > 0 ? volte(merPrima) : null, t('dash.revenueDivSpend', null, 'Fatturato ÷ Spesa Ads'))}
       </div>
       <p className="ly-sintesi-didascalia">{didascalia}</p>

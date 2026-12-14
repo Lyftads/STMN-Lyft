@@ -491,6 +491,17 @@ function buildFullHtml({ label, range, narrative, S }) {
   const gk = S.googleKpi
   const googleKpiSection = gk ? `${secH2('bar','🟡 Google KPI')}${grid(gk.kpis)}` : ''
 
+  // TikTok KPI e campagne: le sezioni esistono solo per chi ha TikTok collegato.
+  const tk = S.tiktokKpi
+  const tiktokKpiSection = tk ? `${secH2('bar','⚫ TikTok KPI')}${grid(tk.kpis)}${tk.senzaAcquisti ? `<p class="muted">${_tr('Per questo account TikTok non espone gli acquisti: spesa, impression e clic sono completi, acquisti e ROAS non sono disponibili.')}</p>` : ''}` : ''
+  const td = S.tiktokDetail
+  const tiktokDetailSection = td ? `
+    ${secH2('list','⚫ TikTok Detail — campagne')}
+    ${td.daily?.length ? `<div class="chart">${barChart(td.daily, 'revenue', '#8e8e98')}</div>` : ''}
+    ${td.topCampaigns?.length ? `<table><thead><tr><th>${_tr('Campagna')}</th><th>${_tr('Spesa')}</th>${td.conAcquisti ? '<th>ROAS</th>' : ''}<th>CTR</th>${td.conAcquisti ? `<th>CPA</th><th>${_tr('Acquisti')}</th>` : ''}${td.conVideo ? `<th>${_tr('Aggancio 2s')}</th>` : ''}</tr></thead><tbody>
+      ${td.topCampaigns.map(c => `<tr><td>${esc(c.name)}</td><td>${money2(c.spend)}</td>${td.conAcquisti ? `<td>${dec(num(c.roas), 2)}x</td>` : ''}<td>${dec(num(c.ctr), 2)}%</td>${td.conAcquisti ? `<td>${c.cpa == null ? '—' : money2(c.cpa)}</td><td>${intf(c.conversions)}</td>` : ''}${td.conVideo ? `<td>${dec(num(c.hookRate), 2)}%</td>` : ''}</tr>`).join('')}
+      </tbody></table>` : ''}` : ''
+
   // Google Detail (campagne + andamento)
   const gd = S.googleDetail
   const googleDetailSection = gd ? `
@@ -674,6 +685,8 @@ function buildFullHtml({ label, range, narrative, S }) {
     ${metaCreativesSection}
     ${googleKpiSection}
     ${googleDetailSection}
+    ${tiktokKpiSection}
+    ${tiktokDetailSection}
     ${ppSection}
     ${invSection}
     ${klSection}
@@ -979,7 +992,10 @@ export async function GET(req) {
     const days = Math.max(1, Math.round((new Date(until) - new Date(since)) / 86400000) + 1)
     // TikTok Ads: solo se collegato. Parte insieme alle altre richieste.
     const ttCred = getTikTok()
-    const tiktokKpiP = (ttCred?.accessToken && ttCred?.advertiserId) ? J(`/api/tiktok-kpi?${customQ}`) : Promise.resolve(null)
+    const haTT = !!(ttCred?.accessToken && ttCred?.advertiserId)
+    const tiktokKpiP = haTT ? J(`/api/tiktok-kpi?${customQ}`) : Promise.resolve(null)
+    const tiktokDetP = haTT ? J(`/api/tiktok-detail?level=campaigns&${customQ}`) : Promise.resolve(null)
+    const tiktokLhP = haTT ? J(`/api/tiktok-lighthouse?${customQ}`, 16000, false) : Promise.resolve(null)
     const [metricsR, invR, ppR, klavR, metaKpiR, googleKpiR, metaDetR, googleDetR, lhMetaR, lhGoogleR, countriesR, klavBdR, metaCreatR, prodImgsR, croR] = await Promise.all([
       presetParam ? J(`/api/metrics?preset=${encodeURIComponent(presetParam)}`) : null,
       J('/api/inventory', 16000, false),
@@ -1111,7 +1127,37 @@ export async function GET(req) {
       { label: 'Revenue email', value: money(kk.revenue?.total) },
     ], flows: klavR?.flows || [] } : null
 
-    const lighthouse = { meta: Array.isArray(lhMetaR?.alerts) ? lhMetaR.alerts : [], google: Array.isArray(lhGoogleR?.alerts) ? lhGoogleR.alerts : [] }
+    const [tiktokDetR, tiktokLhR] = await Promise.all([tiktokDetP, tiktokLhP])
+    const lighthouse = { meta: Array.isArray(lhMetaR?.alerts) ? lhMetaR.alerts : [], google: Array.isArray(lhGoogleR?.alerts) ? lhGoogleR.alerts : [], tiktok: Array.isArray(tiktokLhR?.alerts) ? tiktokLhR.alerts : [] }
+
+    // TikTok KPI e campagne (solo se collegato e letto). cpa/cpc null = non
+    // calcolabile: resta lineetta, non diventa zero.
+    const senzaAcquistiTT = tiktokKpiR?.livelloMetriche === 'minimo'
+    const oLin = (v) => (v == null ? '—' : money2(v))
+    const tiktokKpi = conTikTok ? { senzaAcquisti: senzaAcquistiTT, kpis: [
+      { label: 'Spesa', value: money2(kt.spend), prevValue: money2(ktp.spend), cur: num(kt.spend), prev: num(ktp.spend) },
+      ...(senzaAcquistiTT ? [] : [
+        { label: 'Valore acquisti', value: money2(kt.convValue), prevValue: money2(ktp.convValue), cur: num(kt.convValue), prev: num(ktp.convValue) },
+        { label: 'ROAS', value: `${dec(num(kt.roas), 2)}x`, prevValue: `${dec(num(ktp.roas), 2)}x`, cur: num(kt.roas), prev: num(ktp.roas) },
+        { label: 'Acquisti', value: intf(kt.conversions), prevValue: intf(ktp.conversions), cur: num(kt.conversions), prev: num(ktp.conversions) },
+        { label: 'CPA', value: oLin(kt.cpa), prevValue: oLin(ktp.cpa), cur: num(kt.cpa), prev: num(ktp.cpa), lowerBetter: true },
+      ]),
+      { label: 'CTR', value: `${dec(num(kt.ctr), 2)}%`, prevValue: `${dec(num(ktp.ctr), 2)}%`, cur: num(kt.ctr), prev: num(ktp.ctr) },
+      { label: 'CPC', value: oLin(kt.cpc), prevValue: oLin(ktp.cpc), cur: num(kt.cpc), prev: num(ktp.cpc), lowerBetter: true },
+      { label: 'Impression', value: intf(kt.impressions), prevValue: intf(ktp.impressions), cur: num(kt.impressions), prev: num(ktp.impressions) },
+      ...(tiktokKpiR?.livelloMetriche === 'completo' ? [{ label: 'Aggancio 2s', value: `${dec(num(kt.hookRate), 2)}%`, prevValue: `${dec(num(ktp.hookRate), 2)}%`, cur: num(kt.hookRate), prev: num(ktp.hookRate) }] : []),
+    ] } : null
+    const tdRows = (tiktokDetR?.ok && Array.isArray(tiktokDetR.rows)) ? tiktokDetR.rows : []
+    // Gradino delle metriche: senza acquisti (o senza dati video) quelle colonne
+    // non esistono — stamparle sarebbe scrivere zeri che TikTok non ha mai dato.
+    const livelloTT = tiktokDetR?.livelloMetriche || 'completo'
+    const tiktokDetail = tdRows.some(r => num(r.spend) > 0) ? {
+      conAcquisti: livelloTT !== 'minimo', conVideo: livelloTT === 'completo',
+      daily: livelloTT === 'minimo' ? [] : (tiktokDetR?.dailySeries || []).map(d => ({ date: d.date, revenue: num(d.convValue) })),
+      topCampaigns: tdRows.filter(r => num(r.spend) > 0).sort((a, b) => num(b.spend) - num(a.spend)).slice(0, 12).map(c => ({
+        name: c.name || '—', spend: num(c.spend), roas: num(c.roas), ctr: num(c.ctr), cpa: c.cpa, conversions: num(c.conversions), hookRate: num(c.hookRate),
+      })),
+    } : null
 
     // Top prodotti per fatturato (con immagine) + vendite per giorno settimana (da KPI Brain / metrics)
     const topProducts = Array.isArray(metricsR?.shopifyTopProducts) && metricsR.shopifyTopProducts.length
@@ -1152,7 +1198,7 @@ export async function GET(req) {
       }
     })() : null
 
-    const S = { kpiBrain, metaKpi, metaDetail, metaCreatives, googleKpi, googleDetail, inventory, productPerf, klaviyo, klaviyoEmails, klaviyoFlows, topProducts, weekday, countries, cro, lighthouse }
+    const S = { kpiBrain, metaKpi, metaDetail, metaCreatives, googleKpi, googleDetail, tiktokKpi, tiktokDetail, inventory, productPerf, klaviyo, klaviyoEmails, klaviyoFlows, topProducts, weekday, countries, cro, lighthouse }
     // AI con cap a 12s: se è lenta, il PDF esce comunque (senza executive summary).
     const narrative = await Promise.race([
       aiNarrative({
@@ -1160,7 +1206,13 @@ export async function GET(req) {
         kpiBrain: kpiBrain?.kpis?.map(k => ({ label: k.label, valore: k.value, precedente: k.prevValue })),
         meta: metaKpi?.kpis?.slice(0, 4).map(k => ({ label: k.label, valore: k.value })),
         google: googleKpi?.kpis?.slice(0, 4).map(k => ({ label: k.label, valore: k.value })),
-        problemi: lighthouse.meta.concat(lighthouse.google).slice(0, 6).map(a => a.title || a.metric),
+        ...(tiktokKpi ? { tiktok: tiktokKpi.kpis.slice(0, 4).map(k => ({ label: k.label, valore: k.value })) } : {}),
+        // Sei problemi in tutto. Se TikTok ne ha, due posti sono suoi: in coda a Meta
+        // e Google non entrerebbero mai. Senza TikTok l'elenco e' quello di sempre.
+        problemi: [
+          ...lighthouse.meta.concat(lighthouse.google).slice(0, lighthouse.tiktok.length ? 6 - Math.min(2, lighthouse.tiktok.length) : 6),
+          ...lighthouse.tiktok.slice(0, 2),
+        ].map(a => a.title || a.metric),
       }, searchParams.get('locale')).catch(() => null),
       new Promise(res => setTimeout(() => res(null), 12000)),
     ])

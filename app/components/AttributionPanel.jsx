@@ -183,15 +183,23 @@ export default function AttributionPanel({ preset = 'last_28d', reloadKey, live 
           </div>
         )}
 
+        {t.revenue > 0 && data?.tiktokError && (
+          <div style={{ marginTop: 12, padding: '10px 14px', borderRadius: 12, fontSize: 13, color: 'var(--orange)', background: 'rgba(255,159,10,0.08)', border: '1px solid rgba(255,159,10,0.3)' }}>
+            {tr('attr.tiktokSpendError', { err: data.tiktokError }, `Spesa TikTok Ads non disponibile (${data.tiktokError}): il MER blended non la conta, quindi risulta più alto del reale.`)}
+          </div>
+        )}
+
         {t.revenue > 0 && (
           <>
             {/* KPI Total Impact */}
             <div className="stagger-zoom m-grid2" style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0,1fr))', gap: 12, margin: '16px 0 20px' }}>
               <Stat label={tr('attr.totalRevenue', null, 'Fatturato totale')} value={eur(t.revenue)} sub={`${nf(t.orders)} ${tr('kpi.ordersWord', null, 'ordini')}`} dd={d.revenue} dataKey="revenue" />
               <Stat
-                label={tr('attr.adSpendTotal', null, 'Spesa Ads (Meta + Google)')}
+                label={data?.hasTikTok ? tr('attr.adSpendTotal3', null, 'Spesa Ads (Meta + Google + TikTok)') : tr('attr.adSpendTotal', null, 'Spesa Ads (Meta + Google)')}
                 value={eur(t.adSpend)}
-                sub={tr('attr.spendSplit', { meta: eur(t.metaSpend), google: eur(t.googleSpend) }, `Meta ${eur(t.metaSpend)} · Google ${eur(t.googleSpend)}`)}
+                sub={data?.hasTikTok
+                  ? tr('attr.spendSplit3', { meta: eur(t.metaSpend), google: eur(t.googleSpend), tiktok: eur(t.tiktokSpend) }, `Meta ${eur(t.metaSpend)} · Google ${eur(t.googleSpend)} · TikTok ${eur(t.tiktokSpend)}`)
+                  : tr('attr.spendSplit', { meta: eur(t.metaSpend), google: eur(t.googleSpend) }, `Meta ${eur(t.metaSpend)} · Google ${eur(t.googleSpend)}`)}
                 dd={d.adSpend} lowerBetter dataKey="spend" />
               <Stat label={tr('attr.merBlended', null, 'MER blended')} value={`${(t.blendedMer || 0).toFixed(2)}x`} sub={tr('attr.revPerSpend', null, 'Fatturato / Ad Spend')} dd={d.blendedMer} dataKey="mer" />
               <Stat label={tr('attr.roasDeclared', null, 'ROAS Meta (dichiarato)')} value={`${(t.metaRoas || 0).toFixed(2)}x`} sub={tr('attr.attributedPurchases', { n: nf(t.metaPurchases) }, `${nf(t.metaPurchases)} acquisti attribuiti`)} dd={d.metaRoas} dataKey="metaRoas" />

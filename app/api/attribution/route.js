@@ -2,7 +2,8 @@ export const dynamic = 'force-dynamic'
 export const maxDuration = 45
 
 import { NextResponse } from 'next/server'
-import { withTenantContext, getMeta, getGoogle } from '../../../lib/tenant/credentials'
+import { withTenantContext, getMeta, getGoogle, getTikTok } from '../../../lib/tenant/credentials'
+import { report as reportTikTok } from '../../../lib/tiktok/api'
 
 // ── Attribuzione / Total Impact (additivo, isolato, tenant-aware) ───────────
 // Vista "blended" sul business: fatturato totale Shopify vs spesa Ads, MER
@@ -160,16 +161,35 @@ async function googleSpend(since, until) {
   }
 }
 
+// ── TikTok Ads: spesa del periodo, totale e per giorno ─────────────────────
+// Stessa forma di googleSpend():
+//   configured:false → TikTok non collegato, la sua spesa e' davvero zero;
+//   error            → collegato ma non letto: il MER conta meno spesa del vero
+//                      e la pagina lo dichiara.
+async function tiktokSpend(since, until) {
+  const tt = getTikTok()
+  if (!tt.accessToken || !tt.advertiserId) return { configured: false, total: 0, byDate: {} }
+  try {
+    const rep = await reportTikTok({ token: tt.accessToken, advertiserId: tt.advertiserId, livello: 'advertiser', since, until, perGiorno: true })
+    const byDate = {}
+    for (const g of rep.giorni) byDate[g.date] = g.spend
+    return { configured: true, total: rep.totale.spend, byDate }
+  } catch (e) {
+    return { configured: true, error: e?.message || 'errore TikTok Ads', total: 0, byDate: {} }
+  }
+}
+
 // Serie giornaliera unificata per gli sparkline delle card
-function buildDaily(shopifyDaily, metaByDate, googleByDate = {}) {
+function buildDaily(shopifyDaily, metaByDate, googleByDate = {}, tiktokByDate = {}) {
   const srev = {}
   for (const d of (Array.isArray(shopifyDaily) ? shopifyDaily : [])) srev[d.date] = num(d.revenue)
-  const dates = new Set([...Object.keys(srev), ...Object.keys(metaByDate || {}), ...Object.keys(googleByDate || {})])
+  const dates = new Set([...Object.keys(srev), ...Object.keys(metaByDate || {}), ...Object.keys(googleByDate || {}), ...Object.keys(tiktokByDate || {})])
   return [...dates].sort().map(date => {
     const revenue = srev[date] || 0
     const metaSpend = metaByDate?.[date]?.spend || 0
     const googleSpendDay = googleByDate?.[date] || 0
-    const spend = metaSpend + googleSpendDay
+    const tiktokSpendDay = tiktokByDate?.[date] || 0
+    const spend = metaSpend + googleSpendDay + tiktokSpendDay
     const metaRevenue = metaByDate?.[date]?.metaRevenue || 0
     return {
       date,
@@ -177,6 +197,7 @@ function buildDaily(shopifyDaily, metaByDate, googleByDate = {}) {
       spend: r2(spend),
       metaSpend: r2(metaSpend),
       googleSpend: r2(googleSpendDay),
+      tiktokSpend: r2(tiktokSpendDay),
       mer: spend > 0 ? r2(revenue / spend) : 0,
       metaRevenue: r2(metaRevenue),
       // Il ROAS di Meta resta sulla SOLA spesa Meta: e' il suo numero dichiarato.
@@ -189,15 +210,16 @@ const mkDelta = (cur, prev) => ({ abs: r2(cur - prev), pct: prev > 0 ? Math.roun
 
 // Calcolo puro (riusato da GET e POST). Riceve i dati Shopify già pronti
 // (slice di /api/metrics) + gli aggregati Meta attribuiti per finestra.
-function computeAttribution({ preset, range, prev, sr = {}, spr = {}, sources = [], prevSources = [], metaCur, metaPrev, googleCur = null, googlePrev = null, daily = [] }) {
+function computeAttribution({ preset, range, prev, sr = {}, spr = {}, sources = [], prevSources = [], metaCur, metaPrev, googleCur = null, googlePrev = null, tiktokCur = null, tiktokPrev = null, daily = [] }) {
     // ── Totali business ──
     const totalRevenue = num(sr.revenue)
     const totalOrders = num(sr.orders)
-    // Spesa pubblicitaria = Meta + Google. Il MER blended divide il fatturato
+    // Spesa pubblicitaria = Meta + Google + TikTok. Il MER blended divide il fatturato
     // per tutta la spesa; il ROAS Meta resta sulla sola spesa Meta.
     const metaSpend = num(metaCur?.spend)
     const googleSpendTot = num(googleCur?.total)
-    const adSpend = metaSpend + googleSpendTot
+    const tiktokSpendTot = num(tiktokCur?.total)
+    const adSpend = metaSpend + googleSpendTot + tiktokSpendTot
     const metaRevenue = num(metaCur?.revenue)
     const metaPurchases = num(metaCur?.purchases)
     const blendedMer = adSpend > 0 ? totalRevenue / adSpend : 0
@@ -206,7 +228,8 @@ function computeAttribution({ preset, range, prev, sr = {}, spr = {}, sources = 
     const prevTotalRevenue = num(spr.revenue)
     const prevMetaSpend = num(metaPrev?.spend)
     const prevGoogleSpend = num(googlePrev?.total)
-    const prevAdSpend = prevMetaSpend + prevGoogleSpend
+    const prevTikTokSpend = num(tiktokPrev?.total)
+    const prevAdSpend = prevMetaSpend + prevGoogleSpend + prevTikTokSpend
     const prevMetaRevenue = num(metaPrev?.revenue)
     const prevBlendedMer = prevAdSpend > 0 ? prevTotalRevenue / prevAdSpend : 0
     const prevMetaRoas = prevMetaSpend > 0 ? prevMetaRevenue / prevMetaSpend : 0
@@ -250,6 +273,8 @@ function computeAttribution({ preset, range, prev, sr = {}, spr = {}, sources = 
     const hasMeta = !!(metaToken() && metaAccount()) && metaSpend > 0
     const hasGoogle = !!googleCur?.configured && !googleCur?.error
     const googleError = googleCur?.error || googlePrev?.error || null
+    const hasTikTok = !!tiktokCur?.configured
+    const tiktokError = tiktokCur?.error || tiktokPrev?.error || null
     const metaError = metaCur?.error || metaPrev?.error || null
 
     return {
@@ -261,6 +286,9 @@ function computeAttribution({ preset, range, prev, sr = {}, spr = {}, sources = 
       hasGoogle,
       // Google collegato ma non letto: il MER sopra conta solo Meta e va detto.
       googleError,
+      // TikTok: la voce esiste solo per chi l'ha collegato.
+      hasTikTok,
+      tiktokError,
       metaError,
       totals: {
         revenue: r2(totalRevenue),
@@ -268,6 +296,7 @@ function computeAttribution({ preset, range, prev, sr = {}, spr = {}, sources = 
         adSpend: r2(adSpend),
         metaSpend: r2(metaSpend),
         googleSpend: r2(googleSpendTot),
+        tiktokSpend: r2(tiktokSpendTot),
         blendedMer: r2(blendedMer),
         metaRevenue: r2(metaRevenue),
         metaRoas: r2(metaRoas),
@@ -278,6 +307,7 @@ function computeAttribution({ preset, range, prev, sr = {}, spr = {}, sources = 
         adSpend: mkDelta(adSpend, prevAdSpend),
         metaSpend: mkDelta(metaSpend, prevMetaSpend),
         googleSpend: mkDelta(googleSpendTot, prevGoogleSpend),
+        tiktokSpend: mkDelta(tiktokSpendTot, prevTikTokSpend),
         blendedMer: mkDelta(blendedMer, prevBlendedMer),
         metaRoas: mkDelta(metaRoas, prevMetaRoas),
       },
@@ -316,20 +346,22 @@ export async function POST(req) {
     const body = await req.json().catch(() => ({}))
     const range = body.range || null
     const prev = body.prevRange || null
-    const [metaCur, metaPrev, metaByDate, googleCur, googlePrev] = await Promise.all([
+    const [metaCur, metaPrev, metaByDate, googleCur, googlePrev, tiktokCur, tiktokPrev] = await Promise.all([
       range?.since ? metaPeriod(range.since, range.until) : Promise.resolve(null),
       prev?.since ? metaPeriod(prev.since, prev.until) : Promise.resolve(null),
       range?.since ? metaDaily(range.since, range.until) : Promise.resolve({}),
       range?.since ? googleSpend(range.since, range.until) : Promise.resolve(null),
       prev?.since ? googleSpend(prev.since, prev.until) : Promise.resolve(null),
+      range?.since ? tiktokSpend(range.since, range.until) : Promise.resolve(null),
+      prev?.since ? tiktokSpend(prev.since, prev.until) : Promise.resolve(null),
     ])
-    const daily = buildDaily(body.shopifyDaily, metaByDate, googleCur?.byDate)
+    const daily = buildDaily(body.shopifyDaily, metaByDate, googleCur?.byDate, tiktokCur?.byDate)
     const out = computeAttribution({
       preset: body.preset, range, prev,
       sr: body.shopifyRange || {}, spr: body.shopifyPrevRange || {},
       sources: Array.isArray(body.sources) ? body.sources : [],
       prevSources: Array.isArray(body.prevSources) ? body.prevSources : [],
-      metaCur, metaPrev, googleCur, googlePrev, daily,
+      metaCur, metaPrev, googleCur, googlePrev, tiktokCur, tiktokPrev, daily,
     })
     return NextResponse.json(out)
   })
@@ -351,20 +383,22 @@ export async function GET(req) {
     if (range?.since) {
       try { shopifyDaily = await fetch(`${origin}/api/shopify-countries?since=${range.since}&until=${range.until}&breakdown=daily`, { cache: 'no-store', headers: cookie ? { cookie } : {}, signal: AbortSignal.timeout(40000) }).then(r => r.json()).then(j => j.daily || []) } catch {}
     }
-    const [metaCur, metaPrev, metaByDate, googleCur, googlePrev] = await Promise.all([
+    const [metaCur, metaPrev, metaByDate, googleCur, googlePrev, tiktokCur, tiktokPrev] = await Promise.all([
       range ? metaPeriod(range.since, range.until) : Promise.resolve(null),
       prev ? metaPeriod(prev.since, prev.until) : Promise.resolve(null),
       range ? metaDaily(range.since, range.until) : Promise.resolve({}),
       range ? googleSpend(range.since, range.until) : Promise.resolve(null),
       prev ? googleSpend(prev.since, prev.until) : Promise.resolve(null),
+      range ? tiktokSpend(range.since, range.until) : Promise.resolve(null),
+      prev ? tiktokSpend(prev.since, prev.until) : Promise.resolve(null),
     ])
-    const daily = buildDaily(shopifyDaily, metaByDate, googleCur?.byDate)
+    const daily = buildDaily(shopifyDaily, metaByDate, googleCur?.byDate, tiktokCur?.byDate)
     const out = computeAttribution({
       preset, range, prev,
       sr: m?.shopifyRange || {}, spr: m?.shopifyPrevRange || {},
       sources: Array.isArray(m?.shopifyMarketingSources) ? m.shopifyMarketingSources : [],
       prevSources: Array.isArray(m?.kpiBrain?.previous?.shopifyMarketingSources) ? m.kpiBrain.previous.shopifyMarketingSources : [],
-      metaCur, metaPrev, googleCur, googlePrev, daily,
+      metaCur, metaPrev, googleCur, googlePrev, tiktokCur, tiktokPrev, daily,
     })
     return NextResponse.json(out)
   })

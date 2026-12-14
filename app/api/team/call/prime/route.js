@@ -104,6 +104,13 @@ export async function POST(req) {
     .then(g => (Array.isArray(g?.dailySeries) && g.dailySeries.length) ? g.dailySeries : null)
     .catch(() => null)
 
+  // 6quater) SPESA TIKTOK ADS per periodo, come per Google: una chiamata, la
+  // serie a 90 giorni. Chi non ha TikTok collegato risponde configured:false → null.
+  const tiktokDailyP = fetch(`${origin}/api/tiktok-kpi?preset=last_90d`, { cache: 'no-store', headers: H })
+    .then(r => r.ok ? r.json() : null)
+    .then(t => (t?.configured && !t.error && Array.isArray(t.daily) && t.daily.length) ? t.daily : null)
+    .catch(() => null)
+
   // 6) Task e Lyftimer (per gli strumenti live degli agent).
   const tasksP = fetch(`${origin}/api/tasks`, { cache: 'no-store', headers: H }).then(r => r.ok ? r.json() : null).catch(() => null)
   const lyftimerP = fetch(`${origin}/api/time-entries`, { cache: 'no-store', headers: H }).then(r => r.ok ? r.json() : null).catch(() => null)
@@ -119,10 +126,11 @@ export async function POST(req) {
   }
   if (!data) return NextResponse.json({ ok: false, error: 'agent-context non disponibile' })
 
-  const [periods, klaviyo, gsc, ga4p, pnl, tasks, lyftimer, metaPeriods, googleDaily] = await Promise.all([periodsP, klaviyoP, gscP, ga4P, pnlP, tasksP, lyftimerP, metaPeriodsP, googleDailyP])
+  const [periods, klaviyo, gsc, ga4p, pnl, tasks, lyftimer, metaPeriods, googleDaily, tiktokDaily] = await Promise.all([periodsP, klaviyoP, gscP, ga4P, pnlP, tasksP, lyftimerP, metaPeriodsP, googleDailyP, tiktokDailyP])
   if (periods) data._periods = periods
   if (metaPeriods && Object.keys(metaPeriods).length) data._metaPeriods = metaPeriods
   if (googleDaily) data._googleDaily = googleDaily
+  if (tiktokDaily) data._tiktokDaily = tiktokDaily
   if (klaviyo) data._klaviyo = klaviyo
   if (gsc) data._gsc = gsc
   if (ga4p) data._ga4 = ga4p

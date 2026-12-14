@@ -48,7 +48,7 @@ export async function GET(request) {
   const cronWs = request.headers.get('x-lyft-workspace') || ''
   const cookie = request.headers.get('cookie') || (cron ? { 'x-internal-cron': cron, ...(cronWs ? { 'x-lyft-workspace': cronWs } : {}) } : '')
 
-  const [metrics, metaDetail, creative, klaviyo, googleAds, ga4, productCosts, realtime] =
+  const [metrics, metaDetail, creative, klaviyo, googleAds, ga4, productCosts, realtime, tiktokAds] =
     await Promise.all([
       safeFetch(`${base}/api/metrics?preset=${encodeURIComponent(preset)}`, cookie),
       safeFetch(`${base}/api/meta-detail?${detailQs}&level=campaigns`, cookie),
@@ -58,6 +58,9 @@ export async function GET(request) {
       safeFetch(`${base}/api/ga4?days=${days}`, cookie),
       safeFetch(`${base}/api/product-costs`, cookie),
       safeFetch(`${base}/api/realtime`, cookie),
+      // TikTok Ads del periodo. Chi non l'ha collegato risponde configured:false
+      // (→ null) senza chiamare TikTok: per gli altri clienti non cambia niente.
+      safeFetch(`${base}/api/tiktok-kpi?${detailQs}`, cookie),
     ])
 
   // Search Console (dati reali): risolvi la prima proprietà verificata e prendi i dati
@@ -91,7 +94,8 @@ export async function GET(request) {
     klaviyo: !!klaviyo?.kpis,
     googleAds: !!googleAds?.configured,
     ga4: !!ga4?.configured,
-    tiktok: false, pinterest: false, snapchat: false, // route social legacy eliminate
+    tiktok: !!tiktokAds,
+    pinterest: false, snapchat: false, // route social legacy eliminate
     searchConsole: !!gsc?.totals,
     realtime: !!realtime?.configured,
   }
@@ -189,6 +193,22 @@ export async function GET(request) {
       totalSpend: googleAds.totalSpend,
       monthly: googleAds.monthly,
     }
+  }
+
+  // TikTok Ads: totali del periodo e del periodo prima. Collegato ma non letto
+  // (token revocato, limite) → si passa l'errore, non degli zeri.
+  if (tiktokAds) {
+    context.tiktokAds = tiktokAds.error
+      ? { account: tiktokAds.account || null, errore: tiktokAds.error }
+      : {
+          account: tiktokAds.account || null,
+          currency: tiktokAds.currency || null,
+          range: tiktokAds.range || null,
+          totals: tiktokAds.totals,
+          prevTotals: tiktokAds.prevTotals,
+          // 'minimo' = TikTok non espone gli acquisti per questo account: acquisti e ROAS mancano, non sono zero
+          livelloMetriche: tiktokAds.livelloMetriche || null,
+        }
   }
 
   if (ga4?.configured) {

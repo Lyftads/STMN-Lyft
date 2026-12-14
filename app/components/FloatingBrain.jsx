@@ -25,7 +25,7 @@ import { ascolta, puoAscoltare, linguaVoce } from '../../lib/client/voce'
 // Etichette leggibili degli strumenti: durante i round tool l'utente vedeva
 // solo silenzio (3-10s). Ora vede cosa sta facendo l'AI.
 const TOOL_LABELS = {
-  get_kpis: 'kpi', list_creatives: 'meta', list_adsets: 'meta', get_google_campaigns: 'google',
+  get_kpis: 'kpi', list_creatives: 'meta', list_adsets: 'meta', get_google_campaigns: 'google', get_tiktok_campaigns: 'tiktok',
   // get_incrementality esiste qui e non sul fork (lib/agent/tools.js): senza etichetta
   // l'utente vedrebbe il nome grezzo dello strumento mentre l'AI lavora.
   get_search_console: 'gsc', get_incrementality: 'incr', get_inventory: 'inventory',
